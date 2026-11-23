@@ -17,7 +17,7 @@ IC.views.money = {
         <input type="search" id="mQ" placeholder="Search task…" value="${esc(st.q)}">
       </div>
       <div id="mTable"></div>
-      <p class="muted small">Speed and XP boosts come from Settings (currently +${IC.settings.speedBoost}% speed, +${IC.settings.xpBoost}% XP). Plundering loot is scaled by your success chance, which rises with the levels of each task's advantage skills${IC.levels ? '' : ' (base chance shown until a username is set)'}. "Thin" means the weekly market volume is smaller than one day of your output, so the price will not hold if you sell in bulk.</p>`;
+      <p class="muted small">Speed and XP boosts come from Settings (currently +${IC.settings.speedBoost}% speed, +${IC.settings.xpBoost}% XP). Local market upgrades are counted: ${esc(IC.upSummary().join(', ') || 'none that change skilling yet')}. They are read from the game and can be changed under <button class="link" data-goto="settings">Settings</button>; rows they change are tagged "upgrades". Plundering loot is scaled by your success chance, which rises with the levels of each task's advantage skills${IC.levels ? '' : ' (base chance shown until a username is set)'}. "Thin" means the weekly market volume is smaller than one day of your output, so the price will not hold if you sell in bulk.</p>`;
     const $ = (id) => el.querySelector(id);
     $('#mSkill').value = st.skill; $('#mDoable').checked = st.doable && !!IC.levels; $('#mDoable').disabled = !IC.levels; $('#mThin').checked = st.hideThin;
     const draw = () => {
@@ -30,12 +30,12 @@ IC.views.money = {
         cols: [
           { label: 'Task', val: (r) => IC.taskName(r.task), html: (r) => (r.task.mainOut != null ? IC.ui.itemLink(r.task.mainOut) : esc(IC.taskName(r.task)))
             + (r.thin ? '<span class="tag warn">thin</span>' : '') + (r.shopSold ? '<span class="tag">shop</span>' : '') + (r.success != null ? `<span class="tag" title="Rises with your ${esc(r.task.adv.map((a) => IC.skillName(a.skill) + ' (cap ' + a.cap + ')').join(', '))} levels">${fmt.dec(r.success * 100, 1)}% success</span>` : '')
-            + (r.can.ok ? '' : `<span class="tag warn">needs ${esc(IC.ui.reqText(r.can.missing))}</span>`) },
+            + (r.ups.length ? `<span class="tag good" title="${esc(r.ups.join('. '))}">upgrades</span>` : '') + (r.can.ok ? '' : `<span class="tag warn">needs ${esc(IC.ui.reqText(r.can.missing))}</span>`) },
           { label: 'Skill', val: (r) => IC.skillName(r.task.skill) },
           { label: 'Lvl', num: true, val: (r) => r.task.level, html: (r) => r.task.level },
           { label: 'Per hr', num: true, val: (r) => r.perHr, html: (r) => fmt.dec(r.perHr, 1), title: 'Completions per hour' },
           { label: 'XP/hr', num: true, val: (r) => r.xpHr },
-          { label: 'Inputs', val: (r) => r.task.costs.length, html: (r) => r.task.costs.map((c) => `${fmt.dec(c.amt, 1)}× ${IC.ui.itemLink(c.id)}`).join(', ') || '<span class="muted">none</span>' },
+          { label: 'Inputs', val: (r) => r.costs.length, html: (r) => r.costs.map((c) => `${fmt.dec(c.amt, 1)}× ${IC.ui.itemLink(c.id)}`).join(', ') || '<span class="muted">none</span>' },
           { label: 'Cost/hr', num: true, val: (r) => (r.unknownIn ? null : r.costHr), html: (r) => (r.unknownIn ? '<span class="muted">no price</span>' : fmt.short(r.costHr)) },
           { label: 'Profit/hr', num: true, val: (r) => r.profitHr, html: (r) => (r.profitHr == null ? '<span class="muted">no price</span>' : `<b class="${r.profitHr >= 0 ? 'good' : 'bad'}">${fmt.short(r.profitHr)}</b>`) },
           { label: '7d volume', num: true, val: (r) => r.vol7, title: 'Units of the output traded on the market in the last 7 days' },

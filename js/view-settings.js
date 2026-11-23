@@ -1,7 +1,36 @@
 // Settings: boosts used by the calculators, level corrections, cache.
 IC.views.settings = {
   label: 'Settings',
-  blurb: 'Your speed and XP boosts, level corrections and cached data.',
+  blurb: 'Your speed and XP boosts, Local market upgrades, level corrections and cached data.',
+  // Every Local market upgrade with the tier the calculators use. The tier starts as what the game reports and can be
+  // changed here, per character: the game only saves a character every 20 minutes or so, and planning a purchase
+  // ("what would Smelting magic 3 earn me?") needs a tier you do not own yet.
+  upgradesHtml() {
+    const p = IC.data.profile, over = IC.upOverrides(), INFO = IC.UPGRADE_INFO;
+    const keys = [...new Set([...Object.keys(INFO), ...Object.values(IC.UPGRADE_KEYS), ...Object.keys((p && p.upgrades) || {})])]
+      .filter((k) => IC.upDef(k) || (p && k in (p.upgrades || {}) && (INFO[k] || IC.upOwned(k) > 0)));
+    const groups = ['Skilling', 'Combat', 'General', 'Pets'];
+    const group = (k) => (INFO[k] || {}).group || 'General';
+    const row = (k) => {
+      const info = INFO[k] || {}, max = IC.upMax(k), tier = IC.upTier(k), owned = IC.upOwned(k), changed = k in over;
+      const val = (t) => IC.upVal(k, info.per, t);
+      const text = (t) => (t > 0 && info.fx ? info.fx(val(t)) : '');
+      const pick = max == null ? `<input type="number" data-up="${esc(k)}" min="0" max="999" value="${tier}" style="width:80px">`
+        : max === 1 ? `<select data-up="${esc(k)}"><option value="0" ${tier ? '' : 'selected'}>Not owned</option><option value="1" ${tier ? 'selected' : ''}>Owned</option></select>`
+        : `<select data-up="${esc(k)}">${Array.from({ length: max + 1 }, (_, t) => `<option value="${t}" ${t === Math.min(tier, max) ? 'selected' : ''}>${t ? `Tier ${t}${info.fx && info.per ? ` (${val(t)}${k === 'offlineProgress' ? 'h' : '%'})` : ''}` : 'Not owned'}</option>`).join('')}</select>`;
+      return `<tr><td>${esc(IC.upLabel(k))}${info.used ? '' : '<span class="tag" title="Shown for completeness. No calculator depends on it.">not used in the maths</span>'}
+          <div class="muted small">${esc(text(tier) || (info.fx ? 'Not owned. Tier 1: ' + info.fx(val(1)) : ''))}</div></td>
+        <td>${pick}${changed ? '<span class="tag warn">set by you</span>' : ''}</td>
+        <td class="muted small">${p ? `Game says ${max === 1 ? (owned ? 'owned' : 'not owned') : owned ? 'tier ' + owned : 'not owned'}` : ''}</td>
+        <td class="num"><button class="ghost small" data-upreset="${esc(k)}" ${changed ? '' : 'disabled'} title="Go back to what the game reports">Reset</button></td></tr>`;
+    };
+    const n = Object.keys(over).length;
+    return `<div class="card"><h3>Local market upgrades${p ? ' for ' + esc(p.username) : ''}</h3>
+      <p class="muted">${p ? 'Loaded from the game for this character. ' : 'Enter a username to load these from the game. '}Change any of them to try a tier you do not own yet, or to correct one the game has not saved yet (it only saves a character every 20 minutes or so). Your changes are kept for this character and used by every tab until you reset them.</p>
+      <div class="controls"><button class="ghost" data-upreset="" ${n ? '' : 'disabled'}>Reset all to what the game reports</button>${n ? `<span class="warn small">${n} changed by you</span>` : ''}</div>
+      ${groups.map((gr) => { const ks = keys.filter((k) => group(k) === gr).sort((a, b) => (!!(INFO[b] || {}).used - !!(INFO[a] || {}).used)); return ks.length ? `<h4 style="margin:10px 0 2px">${gr}</h4><div class="tablewrap"><table><tbody>${ks.map(row).join('')}</tbody></table></div>` : ''; }).join('')}
+      <p class="muted small">Effects follow the wiki's upgrade pages; only the newest tier counts. Where the wiki is silent the tool assumes: doubling upgrades act on the task's main item, Smelting magic saves all the ore of a smelt (coal included) and does nothing for Astronomical and Otherworldly bars, and Most efficient fisherman turns its share of the catch into cooked fish when you have the Cooking level. Not counted anywhere: skilling gloves (5% double loot), Guardian tools, Potion of negotiation and clan upgrades.</p></div>`;
+  },
   render(el) {
     const S = IC.settings, p = IC.data.profile;
     const over = p ? IC.store.get('levels.' + p.username.toLowerCase(), {}) : {};
@@ -13,6 +42,7 @@ IC.views.settings = {
           <label>XP boost <input type="number" id="sXp" min="0" max="500" value="${S.xpBoost}"> %</label>
           <label><input type="checkbox" id="sPrem" ${S.premium ? 'checked' : ''}> I have premium (+${IC.data.game.settings.offlinePremium}h offline cap)</label>
         </div></div>
+      ${this.upgradesHtml()}
       ${p ? `<div class="card"><h3>Level corrections for ${esc(p.username)}</h3>
         <p class="muted">Levels are worked out from XP using the game's XP table. If one ever disagrees with the game, type the real level here. Leave blank to use the estimate.</p>
         <div class="skills">${IC.SKILLS.map((s) => `<label class="skill"><div class="row"><span class="name">${IC.skillName(s)}</span><span class="muted small">est. ${IC.levelForXp(IC.xp[s])}</span></div>
@@ -28,6 +58,15 @@ IC.views.settings = {
       if (v >= 1 && v <= IC.MAX_LEVEL) over[i.dataset.lvl] = v; else { delete over[i.dataset.lvl]; i.value = ''; }
       IC.store.set('levels.' + p.username.toLowerCase(), over);
       IC.computeLevels();
+    });
+    el.querySelectorAll('[data-up]').forEach((i) => i.onchange = () => {
+      const key = i.dataset.up, max = IC.upMax(key);
+      let v = Math.max(0, Math.round(+i.value) || 0); if (max != null) v = Math.min(v, max);
+      IC.upSet(key, v); this.render(el);
+    });
+    el.querySelectorAll('[data-upreset]').forEach((b) => b.onclick = () => {
+      if (b.dataset.upreset) IC.upSet(b.dataset.upreset, null); else IC.store.remove(IC.upStoreKey());
+      this.render(el);
     });
     el.querySelector('#sClear').onclick = () => { try { indexedDB.deleteDatabase('ic-cache'); } catch (e) { /* ignore */ } setTimeout(() => location.reload(), 150); };
     el.querySelector('#sForget').onclick = () => IC.setUser('');

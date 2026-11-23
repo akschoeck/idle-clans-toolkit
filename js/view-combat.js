@@ -20,7 +20,7 @@ IC.views.combat = {
       const cycle = (IC.settings.killSeconds || 12) + g.settings.respawnMs / 1000;
       const maxLvl = +st.maxLvl || Infinity;
       const rows = g.monsters.filter((m) => (st.zone === 'all' || m.zone === st.zone) && m.lvl <= maxLvl && !m.event).map((m) => {
-        const v = IC.lootValue(m.loot);
+        const v = IC.lootValue(IC.combatLoot(m));
         const key = m.keyId != null ? IC.buyCost(m.keyId) || 0 : 0;
         const top = m.loot.filter((l) => l.id !== IC.GOLD).map((l) => ({ l, ev: (IC.sellValue(l.id) || { value: 0 }).value * l.chance * l.avg })).sort((a, b) => b.ev - a.ev)[0];
         return { m, v, key, net: v.total - key, perHr: (v.total - key) * (3600 / cycle), top };
@@ -56,7 +56,7 @@ IC.views.combat = {
     const D = IC.views.dps, has = !!(IC.data.profile && IC.levels);
     const r = has ? IC.combat.calc(D.gearFor(), IC.levels, m) : null;
     const kills = r ? r.kills : 3600 / ((IC.settings.killSeconds || 12) + IC.data.game.settings.respawnMs / 1000);
-    const rows = m.loot.map((l) => {
+    const rows = IC.combatLoot(m).map((l) => {
       const gold = l.id === IC.GOLD, v = gold ? { value: 1, src: 'gold' } : IC.sellValue(l.id), it = IC.data.game.items[l.id];
       const base = gold ? 1 : it && !it.noShop ? it.base || 0 : 0;
       return { l, src: v ? v.src : null, each: v ? v.value : null, ev: v ? v.value * l.chance * l.avg : 0, baseEv: base * l.chance * l.avg };

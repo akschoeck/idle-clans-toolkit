@@ -39,7 +39,7 @@ IC.views.exterm = {
   master(ms, lvl) {
     const D = IC.views.dps, o = this.opt(), byKey = this.byKey, gear = D.gearFor();
     const opts = Object.assign(D.opts(), { assign: true, quest: false, clanDmg: false });
-    const owned = (IC.data.profile.upgrades || {}).upgrade_bloodmoon_exterminator > 0;
+    const owned = IC.upTier('upgrade_bloodmoon_exterminator') > 0;
     const xpMult = owned ? 1 + IC.combat.upgradeValue(56, 10) / 100 : 1;
     const points = ms.points * (o.token ? this.TOKEN : 1), gap = o.auto ? 0 : +o.gap || 0;
     const foods = D.foods(), food = foods.find((f) => f.id === IC.store.get('dpsFood', null)) || foods[Math.floor(foods.length / 2)];

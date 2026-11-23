@@ -10,7 +10,7 @@ IC.views.food = {
   opt() { return Object.assign({ target: 10000, rate: '', buy: 'ask', ignore: false, thresh: 50, minHeal: 0 }, IC.store.get('food', {})); },
   // Owned tier of a Local market upgrade as a fraction (0.2 = 20%). per: percent per tier, used when the game data has no values.
   tier(key, type, per) {
-    const t = ((IC.data.profile || {}).upgrades || {})[key] || 0;
+    const t = IC.upTier(key);
     if (!t) return 0;
     const u = IC.data.game.upgrades.find((x) => x.type === type);
     return ((u && u.values[Math.min(t, u.values.length) - 1]) || per * t) / 100;
@@ -161,7 +161,7 @@ IC.views.food = {
   render(el) {
     const p = IC.data.profile, o = this.opt(), D = IC.views.dps, game = IC.data.game;
     this.up = { fish: this.tier('theFisherman', 3, 20), forage: this.tier('powerForager', 9, 10), seeds: this.tier('farmingTrickery', 8, 10), autoCook: this.tier('mostEfficientFisherman', 11, 10) };
-    const U = this.up, u = (p && p.upgrades) || {};
+    const U = this.up, u = { autoEating: IC.upTier('autoEating'), pickyEater: IC.upTier('pickyEater'), keepItBurning: IC.upTier('keepItBurning') };
     const hp = IC.levels ? IC.levels.health : 0;
     // What an hour is worth: the best money-maker the character can do that actually sells, unless the player sets a number.
     const best = IC.allTaskRows().filter((r) => r.can.ok && r.profitHr > 0 && !r.thin).sort((a, b) => b.profitHr - a.profitHr)[0];
@@ -252,7 +252,7 @@ IC.views.food = {
       <h3 style="margin-top:16px">3. Buy it ready to eat</h3>
       <p class="muted small">No time at all, just gold.</p><div id="fBuyT"></div>
       <h3 style="margin-top:16px">Every food</h3><div id="fAll"></div>
-      <p class="muted small" style="margin-top:10px">Each table starts on its best five; press Show more for the rest, or click a heading to sort. "Gold / health, time included" is (gold paid + hours spent × ${fmt.int(rate)} gold) ÷ health healed. ${o.rate === '' ? `That hourly figure is ${best ? `what ${esc(IC.taskName(best.task))} earns you` : 'zero because no profitable task was found'}; type your own to change it.` : ''} Applied from your profile: ${[U.fish ? `The fisherman (${fmt.pct(U.fish, 0)} double catch)` : '', U.forage ? `Power forager (${fmt.pct(U.forage, 0)} double loot)` : '', U.seeds ? `Farming trickery (${fmt.pct(U.seeds, 0)} seeds saved)` : '', U.autoCook ? `Most efficient fisherman (${fmt.pct(U.autoCook, 0)} cooked as caught)` : ''].filter(Boolean).join(', ') || 'no food-related upgrades'}. Not counted: the Chef's hat (+20% healing), skilling gloves (5% double loot), and the XP you earn while making food, which is shown but not valued. Maximum health equals your Health level. Eating follows the game's rule as players describe it: one piece each time the enemy attacks, hit or miss, and only while you are under the threshold. Against the enemy chosen above the page plays that out over many attacks; a food marked "cannot keep up" would get you killed more than once per 100 hours and is left out of the best three, and "wastes" is the average healing lost past your maximum health. Market prices are what the whole quantity would cost working up through the current sell offers, not just the cheapest one, so they change with the amount of health you ask for; "not enough on sale" means even all the visible offers fall short.</p>`;
+      <p class="muted small" style="margin-top:10px">Each table starts on its best five; press Show more for the rest, or click a heading to sort. "Gold / health, time included" is (gold paid + hours spent × ${fmt.int(rate)} gold) ÷ health healed. ${o.rate === '' ? `That hourly figure is ${best ? `what ${esc(IC.taskName(best.task))} earns you` : 'zero because no profitable task was found'}; type your own to change it.` : ''} Upgrades applied (from the game, unless changed under Settings): ${[U.fish ? `The fisherman (${fmt.pct(U.fish, 0)} double catch)` : '', U.forage ? `Power forager (${fmt.pct(U.forage, 0)} double loot)` : '', U.seeds ? `Farming trickery (${fmt.pct(U.seeds, 0)} seeds saved)` : '', U.autoCook ? `Most efficient fisherman (${fmt.pct(U.autoCook, 0)} cooked as caught)` : ''].filter(Boolean).join(', ') || 'no food-related upgrades'}. Not counted: the Chef's hat (+20% healing), skilling gloves (5% double loot), and the XP you earn while making food, which is shown but not valued. Maximum health equals your Health level. Eating follows the game's rule as players describe it: one piece each time the enemy attacks, hit or miss, and only while you are under the threshold. Against the enemy chosen above the page plays that out over many attacks; a food marked "cannot keep up" would get you killed more than once per 100 hours and is left out of the best three, and "wastes" is the average healing lost past your maximum health. Market prices are what the whole quantity would cost working up through the current sell offers, not just the cheapest one, so they change with the amount of health you ask for; "not enough on sale" means even all the visible offers fall short.</p>`;
 
     const route = (id, rows, empty) => IC.ui.table(el.querySelector(id), {
       rows, sort: 5, dir: 1, limit: 5, rowClass: (x) => (x.missing.length ? 'locked' : ''), empty,

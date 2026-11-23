@@ -2,7 +2,7 @@
 IC.data = { game: null, names: null, prices: new Map(), summary: new Map(), profile: null, ranks: null, holiday: null };
 IC.GOLD = 19;
 const MIN = 60000, HOUR = 3600000;
-const GAME_V = 13; // bump when slimGame's output shape changes, so cached copies are rebuilt
+const GAME_V = 14; // bump when slimGame's output shape changes, so cached copies are rebuilt
 
 // ---------- game config ----------
 // The endpoint returns MongoDB shell-style JSON (ObjectId("...") etc.), so it is cleaned before parsing.
@@ -96,7 +96,7 @@ function slimGame(g) {
         for (const r of t.AdditionalLevelRequirements || []) reqs.push({ skill: IC.skillById(r.Skill), level: r.Level });
         if (t.MagicLevelRequirement > 0) reqs.push({ skill: 'magic', level: t.MagicLevelRequirement });
         tasks.push({
-          uid: skillName + ':' + t.TaskId + ':' + t.Name, key: t.Name, skill, group: skillName, level: t.LevelRequirement || 1, reqs, time: t.BaseTime, xp: t.ExpReward || 0,
+          uid: skillName + ':' + t.TaskId + ':' + t.Name, key: t.Name, skill, group: skillName, sub: grp.CustomId || '', level: t.LevelRequirement || 1, reqs, time: t.BaseTime, xp: t.ExpReward || 0,
           out, costs: (t.Costs || []).map((c) => ({ id: c.Item, amt: c.Amount })), mainOut: t.ItemReward >= 0 ? t.ItemReward : null,
           baseSuccess: plunder ? (t.BaseSuccessChancePercentage || 0) / 100 : null,
           adv: plunder ? (t.SkillAdvantages || []).map((a) => ({ skill: IC.skillById(a.Skill), cap: a.LevelCap })).filter((a) => a.skill && a.cap > 0) : [],
@@ -178,6 +178,84 @@ IC.computeLevels = function () {
 };
 IC.totalLevel = () => IC.levels ? IC.SKILLS.reduce((a, s) => a + IC.levels[s], 0) : 0;
 
+// ---------- Local market upgrades ----------
+// Profile key -> game-data upgrade Type. The first seven follow the enum order; the rest were matched by cost and item.
+IC.UPGRADE_KEYS = { 0: 'housing', 1: 'keepItSpacious', 2: 'theLumberjack', 3: 'theFisherman', 4: 'autoEating', 5: 'autoLooting', 6: 'offlineProgress', 8: 'farmingTrickery', 9: 'powerForager', 10: 'smeltingMagic', 11: 'mostEfficientFisherman', 12: 'plankBargain', 13: 'ammo-saver', 15: 'monsterHunter', 24: 'teamwork',
+  25: 'bossSlayer', 26: 'toolbeltUpgrade', 27: 'lazyRaider', 28: 'ancientWisdom', 29: 'masterCrafter', 34: 'extraLoadouts', 36: 'kronosWho?', 39: 'keepItBurning', 40: 'betterSkinner', 41: 'betterFisherman', 42: 'betterLumberjack', 43: 'arrowCrafter', 44: 'delicateManufacturing', 45: 'responsibleDrinking', 46: 'lastNegotiation',
+  47: 'showUsTheMoney', 48: 'pickyEater', 49: 'prestigiousWoodworking', 50: 'gettingInSync', 53: 'upgrade_bounty_hunter', 55: 'upgrade_bloodmoon_preparation', 56: 'upgrade_bloodmoon_exterminator', 57: 'upgrade_bloodmoon_fisherman', 58: 'upgrade_bloodmoon_helmet_upgrade',
+  60: 'upgrade_pet_here_fishy_fishy', 61: 'upgrade_pet_theyre_not_rocks_theyre_minerals', 62: 'upgrade_pet_whos_a_good_boy', 63: 'upgrade_pet_how_to_train_your_demon_pet', 64: 'upgrade_principles_of_combat', 66: 'upgrade_loadouts_combat', 69: 'theTaskmaster' };
+// What each upgrade does (wiki wording), for the editor in Settings. used: the calculators apply it. v: the tier's number.
+IC.UPGRADE_INFO = {
+  theFisherman: { group: 'Skilling', used: 1, per: 20, fx: (v) => `${v}% chance to double caught fish` },
+  theLumberjack: { group: 'Skilling', used: 1, per: 20, fx: (v) => `${v}% chance to double chopped logs` },
+  powerForager: { group: 'Skilling', used: 1, per: 10, fx: (v) => `${v}% chance to double foraged loot` },
+  farmingTrickery: { group: 'Skilling', used: 1, per: 10, fx: (v) => `${v}% chance to save your seeds` },
+  plankBargain: { group: 'Skilling', used: 1, per: 30, fx: (v) => `Carpentry gold cost down ${v}%` },
+  smeltingMagic: { group: 'Skilling', used: 1, per: 10, fx: (v) => `${v}% chance not to use up ore when smelting (not Astronomical or Otherworldly)` },
+  mostEfficientFisherman: { group: 'Skilling', used: 1, per: 10, fx: (v) => `${v}% of caught fish are cooked for you (needs the Cooking level; can be switched off in game)` },
+  betterFisherman: { group: 'Skilling', used: 1, per: 25, fx: (v) => `${v}% XP for the extra fish from The fisherman` },
+  betterLumberjack: { group: 'Skilling', used: 1, per: 25, fx: (v) => `${v}% XP for the extra logs from The lumberjack` },
+  arrowCrafter: { group: 'Skilling', used: 1, per: 10, fx: (v) => `${v}% more arrows per craft` },
+  delicateManufacturing: { group: 'Skilling', used: 1, per: 20, fx: (v) => `${v}% less flax for non-astronomical fabrics` },
+  prestigiousWoodworking: { group: 'Skilling', used: 1, per: 10, fx: (v) => `${v}% more gold for planks sold to the game` },
+  'ammo-saver': { group: 'Combat', used: 1, label: 'Ammo saver', per: 15, fx: (v) => `${v}% chance to save the arrow on a shot` },
+  monsterHunter: { group: 'Combat', used: 1, per: 20, fx: (v) => `${v}% more damage to clan quest monsters` },
+  upgrade_bounty_hunter: { group: 'Combat', used: 1, per: 10, fx: (v) => `+${v}% offensive stats against your Exterminating assignment` },
+  upgrade_principles_of_combat: { group: 'Combat', used: 1, per: 5, fx: (v) => `Minimum hit of ${v}% of your max hit` },
+  upgrade_bloodmoon_exterminator: { group: 'Combat', used: 1, per: 10, fx: (v) => `+${v}% Exterminating XP` },
+  betterSkinner: { group: 'Combat', used: 1, fx: () => 'Leather drops in combat are doubled' },
+  autoEating: { group: 'Combat', used: 1, fx: () => 'Eats for you in combat (Food tab advice)' },
+  pickyEater: { group: 'Combat', used: 1, fx: () => 'Eats the food closest to your missing health (Food tab advice)' },
+  keepItBurning: { group: 'Combat', used: 1, fx: () => 'Cooks meat dropped in combat (Food tab advice)' },
+  offlineProgress: { group: 'General', used: 1, per: 1, fx: (v) => `+${v} hours of offline progress` },
+  teamwork: { group: 'Combat', per: 8, fx: (v) => `${v}% bonus XP in group combat` },
+  showUsTheMoney: { group: 'Combat', per: 25, fx: (v) => `${v}% chance another team member also gets boss loot` },
+  'kronosWho?': { group: 'Combat', label: 'Kronos who?' },
+  responsibleDrinking: { group: 'General', per: 10, fx: (v) => `Potions last ${v}% longer` },
+  lastNegotiation: { group: 'General', fx: () => 'Permanent Potion of negotiation effect' },
+  gettingInSync: { group: 'General', per: 10, fx: (v) => `${v}% more XP from clan skilling events` },
+  ancientWisdom: { group: 'Skilling', fx: () => 'Read several Enchantment scrolls at once' },
+  masterCrafter: { group: 'Skilling', fx: () => 'Break gemstones for Crafting XP' },
+  upgrade_bloodmoon_fisherman: { group: 'Skilling', label: 'Bloodmoon fishing' },
+  upgrade_loadouts_combat: { group: 'Combat', label: 'Combat loadouts' },
+  upgrade_bloodmoon_helmet_upgrade: { group: 'Combat', label: 'Power of the moon' },
+  upgrade_pet_here_fishy_fishy: { group: 'Pets', label: 'Here, fishie, fishie!' },
+  upgrade_pet_theyre_not_rocks_theyre_minerals: { group: 'Pets', label: "They're not rocks, they're minerals!" },
+  upgrade_pet_whos_a_good_boy: { group: 'Pets', label: "Who's a good boy?" },
+  upgrade_pet_how_to_train_your_demon_pet: { group: 'Pets', label: 'How to train your demon pet' },
+};
+IC.upLabel = (key) => (IC.UPGRADE_INFO[key] || {}).label || IC.pretty(key.replace(/^upgrade_/, '')).replace(/ ([A-Z])/g, (m, c) => ' ' + c.toLowerCase());
+IC.upDef = function (key) {
+  const type = Object.keys(IC.UPGRADE_KEYS).find((t) => IC.UPGRADE_KEYS[t] === key);
+  return type == null || !IC.data.game ? null : IC.data.game.upgrades.find((u) => u.type === +type) || null;
+};
+// Highest tier there is, or null when it can be bought without limit (inventory space).
+IC.upMax = function (key) { const d = IC.upDef(key); if (!d) return 1; return d.bulk && !d.tiers ? null : Math.max(d.tiers || 1, 1); };
+// Tier the game's servers report for the loaded character.
+IC.upOwned = (key) => ((IC.data.profile || {}).upgrades || {})[key] || 0;
+// The player's own corrections, kept per character: { key: tier }. They win over what the API reports.
+IC.upStoreKey = () => 'upgrades.' + (IC.data.profile ? IC.data.profile.username.toLowerCase() : '_none');
+IC.upOverrides = () => IC.store.get(IC.upStoreKey(), {});
+IC.upSet = function (key, tier) {
+  const o = IC.upOverrides();
+  if (tier == null || tier === IC.upOwned(key)) delete o[key]; else o[key] = tier;
+  IC.store.set(IC.upStoreKey(), o);
+};
+// Tier every calculator works with: the correction if there is one, else what the game reports.
+IC.upTier = function (key) { const o = IC.upOverrides(); return o[key] != null ? o[key] : IC.upOwned(key); };
+// The number behind a tier (usually a percentage), 0 when not owned. per: value per tier when the game data lists none.
+IC.upVal = function (key, per, tier) {
+  const t = tier == null ? IC.upTier(key) : tier; if (!(t > 0)) return 0;
+  const d = IC.upDef(key), vals = (d && d.values) || [];
+  if (per == null) per = (IC.UPGRADE_INFO[key] || {}).per || 0;
+  return vals.length ? vals[Math.min(t, vals.length) - 1] || 0 : per * t;
+};
+// Short list of the skilling upgrades in force, for the notes under the tables.
+IC.upSummary = function () {
+  return Object.keys(IC.UPGRADE_INFO).filter((k) => IC.UPGRADE_INFO[k].group === 'Skilling' && IC.UPGRADE_INFO[k].used && IC.upTier(k) > 0)
+    .map((k) => `${IC.upLabel(k)}${IC.upMax(k) > 1 ? ' ' + IC.upTier(k) : ''}${k in IC.upOverrides() ? ' (set by you)' : ''}`);
+};
+
 // ---------- names ----------
 IC.itemName = function (id) {
   if (id === IC.GOLD) return 'Gold';
@@ -207,7 +285,8 @@ IC.sellValue = function (id, mode) {
   if (id === IC.GOLD) return { value: 1, src: 'gold' };
   mode = mode || IC.settings.sellMode;
   const it = IC.data.game.items[id], p = IC.data.prices.get(id), s = IC.data.summary.get(id);
-  const shop = it && !it.noShop && it.base > 0 ? it.base : 0;
+  let shop = it && !it.noShop && it.base > 0 ? it.base : 0;
+  if (shop && /_plank$/.test(it.key)) shop *= 1 + IC.upVal('prestigiousWoodworking', 10) / 100; // planks sold to the game pay more
   let market = 0;
   if (it && !it.noTrade) {
     if (mode === 'instant') market = p ? p.highestBuyPrice || 0 : 0;
@@ -238,8 +317,43 @@ IC.successChance = function (task) {
   const f = task.adv.reduce((a, x) => a + Math.min(IC.levels[x.skill] || 1, x.cap) / x.cap, 0) / task.adv.length;
   return task.baseSuccess + (1 - task.baseSuccess) * f;
 };
+// A task's outputs and inputs once the character's Local market upgrades are applied (see IC.upTier), per the wiki's
+// upgrade pages. Returns { out, costs, xp (multiplier), notes }. Assumptions the wiki leaves open: the doubling upgrades
+// act on the task's main item; Smelting magic saves every ore of a smelt, coal included, and skips the Astronomical and
+// Otherworldly bars altogether; Most efficient fisherman turns that share of the catch into the cooked fish.
+IC.taskFx = function (task) {
+  const items = IC.data.game.items, key = (id) => (items[id] || {}).key || '', notes = [];
+  let out = task.out, costs = task.costs, xp = 1;
+  const main = (f) => { out = out.map((o) => (o.id === task.mainOut && o.chance == null ? Object.assign({}, o, { amt: o.amt * f }) : o)); };
+  const cut = (test, f) => { costs = costs.map((c) => (test(c) ? Object.assign({}, c, { amt: c.amt * f }) : c)); };
+  const dbl = { fishing: ['theFisherman', 'betterFisherman'], woodcutting: ['theLumberjack', 'betterLumberjack'], foraging: ['powerForager', null] }[task.skill];
+  if (dbl) {
+    const p = IC.upVal(dbl[0], 20);
+    if (p) {
+      main(1 + p / 100); notes.push(`${IC.upLabel(dbl[0])}: ${p}% chance of a double`);
+      // The doubled item gives no XP by itself; the "Better" upgrade adds a quarter of it back.
+      if (dbl[1] && IC.upTier(dbl[1]) > 0) { const v = IC.upVal(dbl[1], 25); xp *= 1 + (p / 100) * (v / 100); notes.push(`${IC.upLabel(dbl[1])}: ${v}% XP for the extra one`); }
+    }
+  }
+  if (task.skill === 'fishing' && task.mainOut != null) {
+    const p = IC.upVal('mostEfficientFisherman', 10);
+    const cook = p ? IC.data.game.tasks.find((t) => t.skill === 'cooking' && t.mainOut != null && t.costs.length === 1 && t.costs[0].id === task.mainOut && t.costs[0].amt === 1) : null;
+    if (cook && IC.canDo(cook).ok) {
+      const raw = out.find((o) => o.id === task.mainOut && o.chance == null);
+      if (raw) { out = out.map((o) => (o === raw ? Object.assign({}, o, { amt: o.amt * (1 - p / 100) }) : o)).concat([{ id: cook.mainOut, amt: raw.amt * p / 100 }]); notes.push(`Most efficient fisherman: ${p}% of the catch comes out cooked`); }
+    }
+  }
+  if (task.skill === 'farming') { const p = IC.upVal('farmingTrickery', 10); if (p && costs.some((c) => /seed/.test(key(c.id)))) { cut((c) => /seed/.test(key(c.id)), 1 - p / 100); notes.push(`Farming trickery: ${p}% of seeds saved`); } }
+  if (task.sub === 'smelting' && !/^(astronomical|otherworldly)_/.test(task.key)) { const p = IC.upVal('smeltingMagic', 10); if (p) { cut((c) => /_ore$/.test(key(c.id)), 1 - p / 100); notes.push(`Smelting magic: ${p}% of ore saved`); } }
+  if (task.skill === 'carpentry') { const p = IC.upVal('plankBargain', 30); if (p && costs.some((c) => c.id === IC.GOLD)) { cut((c) => c.id === IC.GOLD, 1 - Math.min(p, 100) / 100); notes.push(`Plank bargain: gold cost down ${p}%`); } }
+  if (task.sub === 'crafting_fabric' && !/^astronomical_/.test(task.key)) { const p = IC.upVal('delicateManufacturing', 20); if (p) { cut((c) => /flax/.test(key(c.id)), 1 - p / 100); notes.push(`Delicate manufacturing: ${p}% less flax`); } }
+  if (task.sub === 'crafting_ammunition') { const p = IC.upVal('arrowCrafter', 10); if (p) { main(1 + p / 100); notes.push(`Arrow crafter: ${p}% more arrows`); } }
+  return { out, costs, xp, notes };
+};
 IC.calcTask = function (task, mode) {
-  const S = IC.settings;
+  const S = IC.settings, base = task;
+  const fx = IC.taskFx(task);
+  task = Object.assign({}, base, { out: fx.out, costs: fx.costs, xp: base.xp * fx.xp });
   const success = IC.successChance(task);
   const perHr = (HOUR / task.time) * (1 + (S.speedBoost || 0) / 100);
   const xpHr = task.xp * perHr * (1 + (S.xpBoost || 0) / 100);
@@ -258,16 +372,22 @@ IC.calcTask = function (task, mode) {
   const known = !unknownIn && !unknownOut;
   const profit = rev - cost;
   return {
-    perHr, xpHr, costHr: cost * perHr, revHr: rev * perHr, profitHr: known ? profit * perHr : null, profitPer: known ? profit : null,
+    out: fx.out, costs: fx.costs, xpEach: task.xp, ups: fx.notes, perHr, xpHr, costHr: cost * perHr, revHr: rev * perHr, profitHr: known ? profit * perHr : null, profitPer: known ? profit : null,
     goldPerXp: known && task.xp > 0 ? profit / (task.xp * (1 + (S.xpBoost || 0) / 100)) : null,
     unknownIn, unknownOut, shopSold, success,
     // "thin": the whole market trades less of this in a week than you would make in a day
     thin: minVolRatio < 1, vol7: task.mainOut != null ? IC.vol7(task.mainOut) : null,
-    can: IC.canDo(task),
+    can: IC.canDo(base),
   };
 };
 IC.allTaskRows = function (mode) { return IC.data.game.tasks.map((t) => Object.assign({ task: t }, IC.calcTask(t, mode))); };
 
+// A monster's drop table as this character gets it: Better skinner doubles leather drops.
+IC.combatLoot = function (m) {
+  if (!(IC.upTier('betterSkinner') > 0)) return m.loot;
+  const items = IC.data.game.items;
+  return m.loot.map((l) => (/(^|_)leather$/.test((items[l.id] || {}).key || '') ? Object.assign({}, l, { min: l.min * 2, max: l.max * 2, avg: l.avg * 2 }) : l));
+};
 // Expected sale value of a loot table per roll.
 IC.lootValue = function (loot, mode) {
   let gold = 0, items = 0;

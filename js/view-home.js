@@ -3,7 +3,7 @@ IC.views = {};
 IC.offlineCap = function () {
   const p = IC.data.profile, g = IC.data.game; if (!g) return null;
   const up = g.upgrades.find((u) => u.type === 6); // offline progress upgrade: tier value = extra hours
-  const tier = p && p.upgrades ? p.upgrades.offlineProgress || 0 : 0;
+  const tier = IC.upTier('offlineProgress');
   const extra = up && tier > 0 ? up.values[Math.min(tier, up.values.length) - 1] || 0 : 0;
   return g.settings.offlineBase + extra + (IC.settings.premium ? g.settings.offlinePremium : 0);
 };

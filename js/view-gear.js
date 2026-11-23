@@ -5,8 +5,6 @@ IC.STYLES = {
   magic: { label: 'Magic', score: (s) => s.mStr + s.mAcc },
   defence: { label: 'Defence', score: (s) => s.def + s.aDef + s.mDef },
 };
-// Player-profile keys for the gold upgrades, matched to the game's upgrade enum by order.
-IC.UPGRADE_KEYS = { 0: 'housing', 1: 'keepItSpacious', 2: 'theLumberjack', 3: 'theFisherman', 4: 'autoEating', 5: 'autoLooting', 6: 'offlineProgress', 8: 'farmingTrickery', 9: 'powerForager', 10: 'smeltingMagic', 11: 'mostEfficientFisherman', 12: 'plankBargain', 13: 'ammo-saver', 15: 'monsterHunter', 24: 'teamwork' };
 
 IC.views.gear = {
   label: 'Gear',
@@ -24,7 +22,7 @@ IC.views.gear = {
       <div id="gT"></div>
       <p class="muted small">Score is strength + accuracy bonus for the chosen style (or the three defence bonuses added together). It ignores attack speed, set effects and enchantments, so use it to shortlist, then compare in game. The two hands are scored together: a two-handed weapon such as a bow leaves no room for an off-hand item, so while you wear one, off-hand items are only offered as a pair with a one-handed weapon such as a crossbow, with both prices added and the gain measured against your current weapon. A two-handed upgrade has your off-hand item's bonus taken off its gain. Crossbows hit every 3.5 seconds against a bow's 2.5, which this score does not see; check a pair on the DPS Calculator tab before buying.</p>
       <h2 style="margin-top:18px">Your upgrades</h2><div id="uT"></div>
-      <p class="muted small">Only the standard gold upgrades are listed; they are matched to your profile by the game's internal order. Tier values are the raw numbers from the game data.</p>`;
+      <p class="muted small">Upgrades bought with gold. Tiers come from the game unless you changed them under <button class="link" data-goto="settings">Settings</button>. Tier values are the raw numbers from the game data.</p>`;
     el.querySelector('#gStyle').value = st.style;
     const draw = () => {
       const score = IC.STYLES[st.style].score, items = IC.data.game.items, budget = +st.budget || Infinity;
@@ -88,7 +86,7 @@ IC.views.gear = {
     draw();
 
     const ups = IC.data.game.upgrades.filter((u) => IC.UPGRADE_KEYS[u.type] && u.costs.length).map((u) => {
-      const key = IC.UPGRADE_KEYS[u.type], tier = (p.upgrades || {})[key] || 0;
+      const key = IC.UPGRADE_KEYS[u.type], tier = IC.upTier(key);
       const max = u.bulk ? null : u.tiers || u.costs.length;
       const done = max != null && tier >= max;
       const cost = done ? null : u.costs[Math.min(tier, u.costs.length - 1)];
@@ -98,7 +96,7 @@ IC.views.gear = {
     IC.ui.table(el.querySelector('#uT'), {
       rows: ups, sort: 2, dir: 1, limit: 40,
       cols: [
-        { label: 'Upgrade', val: (r) => IC.pretty(r.key), html: (r) => esc(IC.pretty(r.key)) + (r.name ? ` <span class="muted">→ ${esc(IC.pretty(r.name))}</span>` : '') },
+        { label: 'Upgrade', val: (r) => IC.upLabel(r.key), html: (r) => esc(IC.upLabel(r.key)) + (r.key in IC.upOverrides() ? '<span class="tag warn" title="Tier set by you in Settings">set by you</span>' : '') + (r.name ? ` <span class="muted">→ ${esc(IC.pretty(r.name))}</span>` : '') },
         { label: 'Your tier', num: true, val: (r) => r.tier, html: (r) => `${r.tier}${r.max != null ? ' / ' + r.max : ''}` },
         { label: 'Next tier cost', num: true, val: (r) => r.cost, html: (r) => (r.done ? '<span class="good">maxed</span>' : fmt.short(r.cost)) },
         { label: 'Next tier value', num: true, val: (r) => r.next, html: (r) => (r.next == null ? '–' : fmt.int(r.next)) },

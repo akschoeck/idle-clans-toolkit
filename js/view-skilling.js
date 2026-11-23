@@ -42,7 +42,7 @@ IC.views.skilling = {
       <h3 style="margin-top:18px">Every task in this skill</h3>
       <div class="controls"><label><input type="checkbox" id="kDoable" ${st.doable ? 'checked' : ''}> Only what I can do at my level</label></div>
       <div id="kTable"></div>
-      <p class="muted small">The API does not report your active boosts, so enter the totals above (they are shared with Settings). Click a row to load that task. Plundering loot is scaled by your success chance. Ritual power is not available from the API.</p>`;
+      <p class="muted small">The API does not report your active boosts, so enter the totals above (they are shared with Settings). Click a row to load that task. Plundering loot is scaled by your success chance. Local market upgrades (The fisherman, Smelting magic and so on) are read from the game and counted; correct them under <button class="link" data-goto="settings">Settings</button>. Ritual power is not available from the API.</p>`;
     const $ = (id) => el.querySelector(id);
     const draw = () => this.draw(el);
     $('#kSkill').onchange = (e) => { const s = e.target.value, list = tasks.filter((t) => t.skill === s).sort((a, b) => a.level - b.level); const ok = list.filter((t) => IC.canDo(t).ok); st.uid = (ok[ok.length - 1] || list[0]).uid; draw(); };
@@ -71,7 +71,7 @@ IC.views.skilling = {
 
     const r = IC.calcTask(t), shop = IC.calcTask(t, 'shop'), can = IC.canDo(t);
     const has = !!IC.levels, L = has ? IC.levels[s] : 1, xp = has ? IC.xp[s] || 0 : 0;
-    const xpPer = t.xp * (1 + (IC.settings.xpBoost || 0) / 100);
+    const xpPer = r.xpEach * (1 + (IC.settings.xpBoost || 0) / 100), tc = r.costs;
     const plan = (level) => {
       const need = Math.max(0, IC.xpForLevel(level) - xp), actions = need > 0 && xpPer > 0 ? Math.ceil(need / xpPer) : 0;
       return { need, actions, hrs: actions / r.perHr };
@@ -79,7 +79,7 @@ IC.views.skilling = {
     const maxed = L >= IC.MAX_LEVEL, next = plan(Math.min(L + 1, IC.MAX_LEVEL));
     const target = Math.max(Math.min(st.target[s] || L + 1, IC.MAX_LEVEL), Math.min(L + 1, IC.MAX_LEVEL)), tp = plan(target);
     const gate = (o) => (o.gated ? r.success : 1);
-    const outs = t.out.filter((o) => o.id !== IC.GOLD), gold = t.out.filter((o) => o.id === IC.GOLD).reduce((a, o) => a + o.amt * gate(o), 0);
+    const outs = r.out.filter((o) => o.id !== IC.GOLD), gold = r.out.filter((o) => o.id === IC.GOLD).reduce((a, o) => a + o.amt * gate(o), 0);
     const itemsHr = outs.reduce((a, o) => a + o.amt * gate(o), 0) * r.perHr;
     const row = (label, value, title) => `<tr title="${esc(title || '')}"><td class="muted">${label}</td><td class="num"><b>${value}</b></td></tr>`;
     const list = (arr, mult) => arr.map((o) => `${fmt.dec(o.amt * mult * gate(o), o.amt * mult * gate(o) < 10 ? 2 : 0)}× ${IC.ui.itemLink(o.id)}`).join(', ');
@@ -95,11 +95,12 @@ IC.views.skilling = {
         ${gold ? row('Gold per hour', fmt.int(gold * r.perHr)) : ''}
         ${row('Loot per hour, base sell value', fmt.int(shop.revHr))}
         ${row('Loot per hour, player market', fmt.int(r.revHr), 'At the sell price chosen above, after market tax')}
-        ${t.costs.length ? row('Input cost per hour', r.unknownIn ? 'no price' : fmt.int(r.costHr)) : ''}
-        ${t.costs.length ? row('Profit per hour', r.profitHr == null ? 'no price' : `<span class="${r.profitHr >= 0 ? 'good' : 'bad'}">${fmt.int(r.profitHr)}</span>`) : ''}
+        ${tc.length ? row('Input cost per hour', r.unknownIn ? 'no price' : fmt.int(r.costHr)) : ''}
+        ${tc.length ? row('Profit per hour', r.profitHr == null ? 'no price' : `<span class="${r.profitHr >= 0 ? 'good' : 'bad'}">${fmt.int(r.profitHr)}</span>`) : ''}
         </tbody></table>
         ${top.length ? `<p class="muted small">Per hour: ${list(top, r.perHr)}${outs.length > top.length ? ` and ${outs.length - top.length} rarer drops` : ''}</p>` : ''}
-        ${t.costs.length ? `<p class="muted small">Uses per hour: ${t.costs.map((c) => `${fmt.dec(c.amt * r.perHr, 0)}× ${IC.ui.itemLink(c.id)}`).join(', ')}</p>` : ''}
+        ${tc.length ? `<p class="muted small">Uses per hour: ${tc.map((c) => `${fmt.dec(c.amt * r.perHr, 0)}× ${IC.ui.itemLink(c.id)}`).join(', ')}</p>` : ''}
+        ${r.ups.length ? `<p class="muted small"><b>Upgrades counted:</b> ${esc(r.ups.join(' · '))}. Change them under <button class="link" data-goto="settings">Settings</button>.</p>` : ''}
       </div>
       <div class="card"><h3>${esc(IC.skillName(s))} ${has ? `level ${L}` : ''}</h3>
         ${!has ? '<p class="muted">Enter your username at the top to see level-up times.</p>' : `
@@ -110,17 +111,17 @@ IC.views.skilling = {
         ${row('Completions needed', fmt.int(tp.actions))}
         ${row('Time needed', this.dur(tp.hrs), `${fmt.dec(tp.hrs, 1)} hours of continuous progress`)}
         ${outs.length ? row('Items produced', fmt.int(itemsHr / r.perHr * tp.actions)) : ''}
-        ${t.costs.length ? row('Inputs needed', t.costs.map((c) => `${fmt.int(c.amt * tp.actions)}× ${IC.ui.itemLink(c.id)}`).join('<br>')) : ''}
-        ${t.costs.length ? row('Input cost', r.unknownIn ? 'no price' : fmt.int(r.costHr / r.perHr * tp.actions)) : ''}
+        ${tc.length ? row('Inputs needed', tc.map((c) => `${fmt.int(c.amt * tp.actions)}× ${IC.ui.itemLink(c.id)}`).join('<br>')) : ''}
+        ${tc.length ? row('Input cost', r.unknownIn ? 'no price' : fmt.int(r.costHr / r.perHr * tp.actions)) : ''}
         ${row('Loot value, base sell', fmt.int(shop.revHr / r.perHr * tp.actions))}
         ${row('Loot value, player market', fmt.int(r.revHr / r.perHr * tp.actions))}
-        ${r.profitPer != null && t.costs.length ? row('Net gold', `<span class="${r.profitPer >= 0 ? 'good' : 'bad'}">${fmt.int(r.profitPer * tp.actions)}</span>`) : ''}
+        ${r.profitPer != null && tc.length ? row('Net gold', `<span class="${r.profitPer >= 0 ? 'good' : 'bad'}">${fmt.int(r.profitPer * tp.actions)}</span>`) : ''}
         </tbody></table>`}`}
       </div></div>`;
     if ($('#kTarget')) $('#kTarget').onchange = (e) => { st.target[s] = Math.round(+e.target.value) || 0; this.draw(el); };
 
     const rows = IC.allTaskRows().filter((x) => x.task.skill === s && x.task.xp > 0 && (!st.doable || x.can.ok)).map((x) => {
-      const per = x.task.xp * (1 + (IC.settings.xpBoost || 0) / 100);
+      const per = x.xpEach * (1 + (IC.settings.xpBoost || 0) / 100);
       const a1 = next.need > 0 ? Math.ceil(next.need / per) : 0, a2 = tp.need > 0 ? Math.ceil(tp.need / per) : 0;
       return Object.assign(x, { a1, h1: a1 / x.perHr, a2, h2: a2 / x.perHr });
     });

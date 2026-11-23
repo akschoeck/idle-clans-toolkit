@@ -31,9 +31,8 @@ IC.combat = (() => {
   function auto() {
     const p = IC.data.profile || {}, u = p.upgrades || {};
     // Ammo saver (upgrade type 13): the owned tier's chance, in percent, that a shot does not use up its arrow.
-    const saver = IC.data.game.upgrades.find((x) => x.type === 13), tier = u['ammo-saver'] || 0;
-    const ammoSave = saver && tier > 0 ? saver.values[Math.min(tier, saver.values.length) - 1] || 0 : 0;
-    return { ench: p.enchantmentBoosts || {}, monsterHunter: u.monsterHunter > 0, bountyHunter: u.upgrade_bounty_hunter > 0, principles: u.upgrade_principles_of_combat > 0, ammoSave };
+    const ammoSave = IC.upVal('ammo-saver', 15), T = IC.upTier;
+    return { ench: p.enchantmentBoosts || {}, monsterHunter: T('monsterHunter') > 0, bountyHunter: T('upgrade_bounty_hunter') > 0, principles: T('upgrade_principles_of_combat') > 0, ammoSave };
   }
   const upgradeValue = (type, fallback) => { const u = IC.data.game.upgrades.find((x) => x.type === type); return (u && u.values[0]) || fallback; };
   // gear: { slot: itemId }. Returns summed bonuses plus the weapon. A two-handed weapon disables the off-hand.
@@ -129,7 +128,7 @@ IC.combat = (() => {
   // Monster hunter (upgrade type 15): clan quest monsters take this much more damage. The API shows whether the
   // upgrade is owned but not which monsters the clan's quests currently target, so the player ticks a box.
   function questBoost() { return upgradeValue(15, 20); }
-  const hasMonsterHunter = () => !!(IC.data.profile && (IC.data.profile.upgrades || {}).monsterHunter > 0);
+  const hasMonsterHunter = () => IC.upTier('monsterHunter') > 0;
   return { STYLE, kind, aug, chance, maxHit, attacksToKill, gearTotals, calc, questBoost, hasMonsterHunter, auto, upgradeValue };
 })();
 
@@ -154,7 +153,7 @@ IC.views.dps = {
     { key: 'clanDmg', group: 'Clan', label: 'Clan quest damage buff', what: 'The temporary +10% damage buff from a completed clan quest, for the style you are using.' },
     { key: 'dailyXp', group: 'Experience', label: 'Daily experience boost', what: 'The +30% experience boost from the daily reward, while it is running.' },
   ],
-  owns(b) { return !b.own || !!(IC.data.profile && (IC.data.profile.upgrades || {})[b.own] > 0); },
+  owns(b) { return !b.own || IC.upTier(b.own) > 0; },
   // The quest box also drives otherworldly weapons, so it stays usable when one is equipped.
   usable(b, weapon) { return this.owns(b) || (b.key === 'quest' && !!weapon && weapon.questBoost > 0); },
   opts() {
@@ -168,7 +167,7 @@ IC.views.dps = {
     const groups = [...new Set(this.BOOSTS.map((b) => b.group))];
     const box = (b) => {
       const ok = this.usable(b, r.weapon);
-      return `<label style="display:block;margin:4px 0;${ok ? '' : 'opacity:.55;cursor:not-allowed'}" title="${esc(b.what)}"><input type="checkbox" data-boost="${b.key}" ${saved[b.key] && ok ? 'checked' : ''} ${ok ? '' : 'disabled'}> ${esc(b.label)} <span class="muted small">${esc(b.what)}${ok ? '' : ` ${esc(name)} does not own ${esc(b.buy)} yet.`}</span></label>`;
+      return `<label style="display:block;margin:4px 0;${ok ? '' : 'opacity:.55;cursor:not-allowed'}" title="${esc(b.what)}"><input type="checkbox" data-boost="${b.key}" ${saved[b.key] && ok ? 'checked' : ''} ${ok ? '' : 'disabled'}> ${esc(b.label)} <span class="muted small">${esc(b.what)}${ok ? '' : ` ${esc(name)} does not own ${esc(b.buy)} yet (change under Settings if that is wrong).`}</span></label>`;
     };
     return `<div class="card"><h3>Boosts</h3>
       ${groups.map((gr) => `<h4 style="margin:8px 0 2px">${gr}</h4>${this.BOOSTS.filter((b) => b.group === gr).map(box).join('')}`).join('')}
@@ -211,7 +210,7 @@ IC.views.dps = {
   },
   gearChanged() { const g = this.gearFor(), w = this.worn(); return Object.keys(Object.assign({}, g, w)).some((k) => (g[k] == null ? -1 : g[k]) !== (w[k] == null ? -1 : w[k])); },
   loot(m, r) {
-    const shop = IC.lootValue(m.loot, 'shop').total, market = IC.lootValue(m.loot).total, key = m.keyId != null ? IC.buyCost(m.keyId) || 0 : 0;
+    const loot = IC.combatLoot(m), shop = IC.lootValue(loot, 'shop').total, market = IC.lootValue(loot).total, key = m.keyId != null ? IC.buyCost(m.keyId) || 0 : 0;
     const perHr = m.lootEvery ? r.dmgHr / m.lootEvery : r.kills; // event bosses roll loot per 500 damage, not per kill
     return { shop, market, key, shopHr: shop * perHr, marketHr: (market - key) * perHr };
   },
@@ -243,7 +242,7 @@ IC.views.dps = {
         <td class="num">${fmt.dec(x.c.dps, 2)} ${x.cur ? '' : diff(x.c.dps - r.dps, 2)}</td><td class="num">${fmt.int(x.k.perHr)}</td><td class="num">${fmt.int(x.k.costHr)}</td><td class="num">${fmt.int(x.loot)}</td>
         <td class="num"><b class="${x.net >= 0 ? '' : 'bad'}">${fmt.int(x.net)}</b> ${x.cur ? '' : diff(x.net - base)}</td></tr>`).join('') || '<tr><td colspan="8" class="muted">The game data lists no arrows.</td></tr>'}
       </tbody></table></div>
-      <p class="muted small">Each row is this fight with that arrow and the rest of your gear unchanged. A better arrow raises your max hit, so you kill faster and earn more loot, but each shot costs more. One arrow is used per shot, hit or miss${r.ammoSave ? `, and your Ammo saver keeps ${r.ammoSave}% of them` : '; the Ammo saver upgrade (Local market) would save a share of them'}. Arrows are priced at the cheapest current offer. Food is not counted here. Click an arrow to put it on.</p></div>`;
+      <p class="muted small">Each row is this fight with that arrow and the rest of your gear unchanged. A better arrow raises your max hit, so you kill faster and earn more loot, but each shot costs more. One arrow is used per shot, hit or miss${r.ammoSave ? `, and your Ammo saver keeps ${r.ammoSave}% of them` : '; the Ammo saver upgrade (Local market) would save a share of them'}. Your Ammo saver tier is read from the game and can be changed under <button class="link" data-goto="settings">Settings</button>. Arrows are priced at the cheapest current offer. Food is not counted here. Click an arrow to put it on.</p></div>`;
   },
   // The two result cards ("Your stats" and the enemy), shared with the monster dialog on the Combat tab.
   statsHtml(r, m, lootLink) {
