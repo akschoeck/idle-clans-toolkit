@@ -11,7 +11,7 @@ IC.store = {
   set(key, value) { try { localStorage.setItem('ic.' + key, JSON.stringify(value)); } catch (e) { /* storage unavailable */ } },
   remove(key) { try { localStorage.removeItem('ic.' + key); } catch (e) { /* ignore */ } },
 };
-IC.defaults = { sellMode: 'avg', speedBoost: 0, xpBoost: 0, killSeconds: 12, premium: false };
+IC.defaults = { sellMode: 'avg', speedBoost: 0, xpBoost: 0, killSeconds: 12, premium: false, groupEffort: false };
 IC.settings = Object.assign({}, IC.defaults, IC.store.get('settings', {}));
 IC.saveSettings = () => IC.store.set('settings', IC.settings);
 

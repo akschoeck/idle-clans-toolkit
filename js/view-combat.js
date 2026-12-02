@@ -17,12 +17,12 @@ IC.views.combat = {
       <p class="muted small">Gold per hour adds the ${fmt.dec(g.settings.respawnMs / 1000, 2)}s respawn to your kill time. Rare drops dominate some rows, so hourly figures are long-run averages. Click a monster for its drop table, how its loot value is worked out, and your DPS against it.</p>`;
     el.querySelector('#cZone').value = st.zone;
     const draw = () => {
-      const cycle = (IC.settings.killSeconds || 12) + g.settings.respawnMs / 1000;
       const maxLvl = +st.maxLvl || Infinity;
       const rows = g.monsters.filter((m) => (st.zone === 'all' || m.zone === st.zone) && m.lvl <= maxLvl && !m.event).map((m) => {
         const v = IC.lootValue(IC.combatLoot(m));
         const key = m.keyId != null ? IC.buyCost(m.keyId) || 0 : 0;
         const top = m.loot.filter((l) => l.id !== IC.GOLD).map((l) => ({ l, ev: (IC.sellValue(l.id) || { value: 0 }).value * l.chance * l.avg })).sort((a, b) => b.ev - a.ev)[0];
+        const cycle = (IC.settings.killSeconds || 12) + (m.respawn || g.settings.respawnMs) / 1000; // an enemy's own respawn time wins over the default
         return { m, v, key, net: v.total - key, perHr: (v.total - key) * (3600 / cycle), top };
       });
       IC.ui.table(el.querySelector('#cT'), {
@@ -55,7 +55,7 @@ IC.views.combat = {
     const m = IC.data.game.monsters.find((x) => x.key === key); if (!m) return;
     const D = IC.views.dps, has = !!(IC.data.profile && IC.levels);
     const r = has ? IC.combat.calc(D.gearFor(), IC.levels, m) : null;
-    const kills = r ? r.kills : 3600 / ((IC.settings.killSeconds || 12) + IC.data.game.settings.respawnMs / 1000);
+    const kills = r ? r.kills : 3600 / ((IC.settings.killSeconds || 12) + (m.respawn || IC.data.game.settings.respawnMs) / 1000);
     const rows = IC.combatLoot(m).map((l) => {
       const gold = l.id === IC.GOLD, v = gold ? { value: 1, src: 'gold' } : IC.sellValue(l.id), it = IC.data.game.items[l.id];
       const base = gold ? 1 : it && !it.noShop ? it.base || 0 : 0;

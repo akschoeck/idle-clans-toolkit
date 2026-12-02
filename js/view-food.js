@@ -62,7 +62,7 @@ IC.views.food = {
     const n = qty / (base * (1 + dbl)); // completions needed
     // Most efficient fisherman cooks a share of your own catch for free, so that share needs no cooking time.
     const selfFished = mode === 'scratch' && task.skill === 'cooking' && task.costs.length === 1 && (this.pickTask(task.costs[0].id, 'scratch') || {}).skill === 'fishing';
-    acc.hours += n * task.time / 3600000 / (1 + (S.speedBoost || 0) / 100) * (selfFished ? 1 - U.autoCook : 1);
+    acc.hours += n * IC.taskTime(task) / 3600000 * (selfFished ? 1 - U.autoCook : 1);
     acc.xp[task.skill] = (acc.xp[task.skill] || 0) + n * task.xp * (1 + (S.xpBoost || 0) / 100);
     if (!acc.tasks.includes(task)) acc.tasks.push(task);
     const keep = task.skill === 'farming' ? 1 - U.seeds : 1; // Farming trickery saves seeds
@@ -70,10 +70,11 @@ IC.views.food = {
   },
   // How one food holds up in a fight. The player's own account of the game's rule: every time the enemy attacks (hit or
   // miss) you eat one piece if your health is under the threshold, and never more than one. The damage is taken to land
-  // first, then the bite. A hit is a whole number from 0 to the enemy's max hit, each equally likely (wiki: "randomly
-  // between 0 and their max hit", both ends included), which also matches the average of half the max hit used elsewhere.
-  // Follows the spread of your health over many enemy attacks (after a death you start again at full health) and reads
-  // off the long-run rates per enemy attack:
+  // first, then the bite (the game client applies them in that order, and never more than one piece per enemy attack).
+  // A hit that lands is a whole number from 1 to the enemy's max hit, each equally likely (game code; the wiki's
+  // "0 to max" is wrong). Follows the spread of your health over many enemy attacks and reads off the long-run rates
+  // per enemy attack. In the game a death ends the fight; here the fight is simply started again at full health, which
+  // is only a way to measure how often a death would come:
   // death: chance of dying, eat: pieces eaten, waste: health per piece that heals past the maximum.
   sim(hp, eatMax, heal, p, max) {
     let dist = new Float64Array(hp + 1); dist[hp] = 1;
@@ -88,8 +89,8 @@ IC.views.food = {
       for (let h = 1; h <= hp; h++) {
         const w = dist[h]; if (!w) continue;
         land(h, w * (1 - p));
-        const each = w * p / (max + 1);
-        for (let d = 0; d <= max; d++) land(h - d, each);
+        const each = w * p / max;
+        for (let d = 1; d <= max; d++) land(h - d, each);
       }
       if (i >= 200) { death += dead; eat += ate; waste += over; steps++; }
       next[hp] += dead; // back in at full health
@@ -104,11 +105,12 @@ IC.views.food = {
     // Auto eating waits until you are under the threshold, so a piece can only use the health that is missing by then.
     const eatMax = hp ? Math.ceil(hp * o.thresh / 100) - 1 : 0, room = hp ? hp - eatMax : Infinity, sims = new Map();
     for (const food of foods) {
+      const heal = this.hat ? Math.round(food.heal * 1.2) : food.heal; // Chef's hat: +20%, rounded
       for (const route of ['scratch', 'cook', 'buy']) {
         if (route !== 'buy' && !this.pickTask(food.id, route)) continue;
-        if (fight && !sims.has(food.heal)) sims.set(food.heal, this.sim(hp, eatMax, food.heal, fight.p, fight.max));
-        const sm = fight ? sims.get(food.heal) : null;
-        const eff = sm ? Math.max(1, food.heal - sm.waste) : Math.min(food.heal, room), pieces = Math.ceil(o.target / eff);
+        if (fight && !sims.has(heal)) sims.set(heal, this.sim(hp, eatMax, heal, fight.p, fight.max));
+        const sm = fight ? sims.get(heal) : null;
+        const eff = sm ? Math.max(1, heal - sm.waste) : Math.min(heal, room), pieces = Math.ceil(o.target / eff);
         const deathHr = sm ? sm.death * fight.perHr : 0;
         const acc = { gold: 0, hours: 0, xp: {}, buys: new Map(), tasks: [], ok: true, buyMode: o.buy, pieces, thin: [], unknown: [] };
         this.make(food.id, route, 1, acc, 0);
@@ -118,7 +120,7 @@ IC.views.food = {
         for (const t of acc.tasks) for (const m of IC.canDo(t).missing) { const had = missing.find((x) => x.skill === m.skill); if (!had) missing.push(Object.assign({}, m)); else had.level = Math.max(had.level, m.level); }
         const thin = acc.thin;
         out.push({
-          food, route, acc, missing, eff, pieces, thin, gold: acc.gold, hours: acc.hours,
+          food, heal, route, acc, missing, eff, pieces, thin, gold: acc.gold, hours: acc.hours,
           gPerHp: acc.gold / eff, allIn: (acc.gold + acc.hours * rate) / eff, totGold: acc.gold * pieces, totHours: acc.hours * pieces,
           xp: Object.values(acc.xp).reduce((a, b) => a + b, 0), eatHr: sm ? sm.eat * fight.perHr : null, deathHr, risky: deathHr > 0.01,
         });
@@ -155,8 +157,8 @@ IC.views.food = {
   tags(r) {
     return (r.missing.length ? `<span class="tag warn">needs ${esc(IC.ui.reqText(r.missing))}</span>` : '')
       + (r.acc.unknown.length ? `<span class="tag" title="${esc(r.thin.join('. '))}. Checking the deeper sell offers…">checking supply</span>` : r.thin.length ? `<span class="tag warn" title="${esc(r.thin.join('. '))}. The price shown assumes the rest can be had at the dearest visible offer.">not enough on sale</span>` : '')
-      + (r.food.heal - r.eff >= 0.5 ? `<span class="tag warn" title="Heals ${r.food.heal}, but on average ${fmt.dec(r.food.heal - r.eff, 1)} of that would take you past your maximum health and is lost.">wastes ${fmt.dec(r.food.heal - r.eff, 1)}</span>` : '')
-      + (r.risky ? `<span class="tag warn" title="One piece per enemy attack does not out-heal ${esc(this.monName || 'this enemy')} reliably at this threshold: about one death every ${fmt.dec(1 / r.deathHr, r.deathHr > 0.1 ? 1 : 0)} hours of fighting.">cannot keep up</span>` : '');
+      + (r.heal - r.eff >= 0.5 ? `<span class="tag warn" title="Heals ${r.heal}, but on average ${fmt.dec(r.heal - r.eff, 1)} of that would take you past your maximum health and is lost.">wastes ${fmt.dec(r.heal - r.eff, 1)}</span>` : '')
+      + (r.risky ? `<span class="tag warn" title="One piece per enemy attack does not out-heal ${esc(this.monName || 'this enemy')} reliably at this threshold: it would kill you about once every ${fmt.dec(1 / r.deathHr, r.deathHr > 0.1 ? 1 : 0)} hours of fighting, and a death ends the fight.">cannot keep up</span>` : '');
   },
   render(el) {
     const p = IC.data.profile, o = this.opt(), D = IC.views.dps, game = IC.data.game;
@@ -173,10 +175,11 @@ IC.views.food = {
       m = D.monster(); r = IC.combat.calc(D.gearFor(), IC.levels, m, D.opts());
     }
     const takenHr = r ? r.takenHr : 0;
+    this.hat = !!(r && r.chefsHat);
     const fight = r && hp && r.enemy.hit > 0 && r.enemy.max > 0 ? { p: r.enemy.hit * (1 - r.dodge), max: r.enemy.max, perHr: (isFinite(r.secs) ? (r.secs - r.respawn) / r.secs : 1) * 3600 / (m.interval / 1000) } : null;
     this.monName = m ? IC.pretty(m.key) : '';
     const all = this.rows(o, hp, rate, fight);
-    const shown = all.filter((x) => (o.ignore || !x.missing.length) && x.food.heal >= (+o.minHeal || 0));
+    const shown = all.filter((x) => (o.ignore || !x.missing.length) && x.heal >= (+o.minHeal || 0));
     const by = (route) => shown.filter((x) => x.route === route);
     // Best three foods overall: each food by its cheapest route, all costs counted.
     const perFood = new Map();
@@ -188,8 +191,8 @@ IC.views.food = {
     const lead = (list) => list.slice().sort((a, b) => a.allIn - b.allIn).slice(0, 6);
     this.want = [...lead(by('scratch')), ...lead(by('cook')), ...lead(by('buy')), ...top].flatMap((x) => x.acc.unknown);
     const eatAt = hp ? Math.ceil(hp * o.thresh / 100) - 1 : 0, room = hp ? hp - eatAt : 0; // eats at eatAt health or less
-    const keepsUp = safe.length ? Math.min(...safe.map((x) => x.food.heal)) : null;
-    const big = shown.length ? Math.max(...shown.map((x) => x.food.heal)) : 0;
+    const keepsUp = safe.length ? Math.min(...safe.map((x) => x.heal)) : null;
+    const big = shown.length ? Math.max(...shown.map((x) => x.heal)) : 0;
 
     // Food the chosen enemy drops (raw meat is cooked by Keep it burning when the Cooking level allows).
     const drops = [];
@@ -207,7 +210,7 @@ IC.views.food = {
 
     const card = (x, i) => `<div class="card stat"><div class="label">#${i + 1} overall · ${esc(this.ROUTES[x.route])}</div><div class="value">${IC.ui.itemLink(x.food.id)}</div>
       <div><b>${fmt.dec(x.allIn, 1)}</b> gold per health, time included${this.tags(x)}</div>
-      <div class="muted small">Heals ${x.food.heal} · ${fmt.int(x.gold)} gold${x.hours ? ` and ${this.secs(x.hours)}` : ''} a piece${this.steps(x) ? `<br>${esc(this.steps(x))}` : ''}
+      <div class="muted small">Heals ${x.heal} · ${fmt.int(x.gold)} gold${x.hours ? ` and ${this.secs(x.hours)}` : ''} a piece${this.steps(x) ? `<br>${esc(this.steps(x))}` : ''}
       <br>For ${fmt.int(o.target)} health: ${fmt.int(x.pieces)} pieces, ${fmt.short(x.totGold)} gold${x.hours ? `, ${IC.views.skilling.dur(x.totHours)}` : ''}${x.eatHr ? `<br>Fighting ${esc(IC.pretty(m.key))}: ${fmt.dec(x.eatHr, 1)} eaten per hour, ${fmt.short(x.eatHr * x.gold)} gold per hour` : ''}</div></div>`;
 
     el.innerHTML = `<h2>Food</h2>
@@ -222,7 +225,7 @@ IC.views.food = {
         <label title="Ticked: foods and ingredients you cannot fish, forage, farm or cook yet are listed too, with the levels they need."><input type="checkbox" id="fIgnore" ${o.ignore ? 'checked' : ''}> Ignore my skill levels</label>
         <label title="Auto eating is set to eat once your health falls under this share of the maximum. A food that heals more than is missing by then wastes the rest.">Auto-eat threshold <input type="number" id="fThresh" min="1" max="99" value="${esc(o.thresh)}" style="width:70px"> %</label>
         <label title="Hide foods that heal less than this per piece.">Smallest heal worth using <input type="number" id="fMin" min="0" max="${big || 30}" value="${esc(+o.minHeal || 0)}" style="width:70px"></label>
-        <label title="Total skilling speed boost from tools, upgrades, clan and potions. Shared with the Skilling tab and Settings.">Speed boost <input type="number" id="fSpeed" min="0" max="500" value="${IC.settings.speedBoost}" style="width:70px"> %</label>
+        <label title="Total skilling speed boost from tools, capes, outfit pieces and enchantments. It shortens each action: 50% means twice as many per hour, and the game stops at 80%. Shared with the Skilling tab and Settings.">Speed boost <input type="number" id="fSpeed" min="0" max="500" value="${IC.settings.speedBoost}" style="width:70px"> %</label>
       </div>
       <h3>Best three overall</h3>
       <div class="grid">${top.length ? top.map(card).join('') : '<p class="muted">No food matches these settings.</p>'}</div>
@@ -252,13 +255,13 @@ IC.views.food = {
       <h3 style="margin-top:16px">3. Buy it ready to eat</h3>
       <p class="muted small">No time at all, just gold.</p><div id="fBuyT"></div>
       <h3 style="margin-top:16px">Every food</h3><div id="fAll"></div>
-      <p class="muted small" style="margin-top:10px">Each table starts on its best five; press Show more for the rest, or click a heading to sort. "Gold / health, time included" is (gold paid + hours spent × ${fmt.int(rate)} gold) ÷ health healed. ${o.rate === '' ? `That hourly figure is ${best ? `what ${esc(IC.taskName(best.task))} earns you` : 'zero because no profitable task was found'}; type your own to change it.` : ''} Upgrades applied (from the game, unless changed under Settings): ${[U.fish ? `The fisherman (${fmt.pct(U.fish, 0)} double catch)` : '', U.forage ? `Power forager (${fmt.pct(U.forage, 0)} double loot)` : '', U.seeds ? `Farming trickery (${fmt.pct(U.seeds, 0)} seeds saved)` : '', U.autoCook ? `Most efficient fisherman (${fmt.pct(U.autoCook, 0)} cooked as caught)` : ''].filter(Boolean).join(', ') || 'no food-related upgrades'}. Not counted: the Chef's hat (+20% healing), skilling gloves (5% double loot), and the XP you earn while making food, which is shown but not valued. Maximum health equals your Health level. Eating follows the game's rule as players describe it: one piece each time the enemy attacks, hit or miss, and only while you are under the threshold. Against the enemy chosen above the page plays that out over many attacks; a food marked "cannot keep up" would get you killed more than once per 100 hours and is left out of the best three, and "wastes" is the average healing lost past your maximum health. Market prices are what the whole quantity would cost working up through the current sell offers, not just the cheapest one, so they change with the amount of health you ask for; "not enough on sale" means even all the visible offers fall short.</p>`;
+      <p class="muted small" style="margin-top:10px">Each table starts on its best five; press Show more for the rest, or click a heading to sort. "Gold / health, time included" is (gold paid + hours spent × ${fmt.int(rate)} gold) ÷ health healed. ${o.rate === '' ? `That hourly figure is ${best ? `what ${esc(IC.taskName(best.task))} earns you` : 'zero because no profitable task was found'}; type your own to change it.` : ''} Upgrades applied (from the game, unless changed under Settings): ${[U.fish ? `The fisherman (${fmt.pct(U.fish, 0)} double catch)` : '', U.forage ? `Power forager (${fmt.pct(U.forage, 0)} double loot)` : '', U.seeds ? `Farming trickery (${fmt.pct(U.seeds, 0)} seeds saved)` : '', U.autoCook ? `Most efficient fisherman (${fmt.pct(U.autoCook, 0)} cooked as caught)` : ''].filter(Boolean).join(', ') || 'no food-related upgrades'}. The Chef's hat (+20% healing) is counted when it is in the Head slot of the gear on the DPS Calculator tab${this.hat ? ', as it is now' : ''}. Not counted: skilling gloves (5% double loot), and the XP you earn while making food, which is shown but not valued. Maximum health equals your Health level. Eating follows the game's rule as players describe it, and as far as the game client shows it: at most one piece each time the enemy attacks, hit or miss, after the damage lands, and only while you are under the threshold. A hit does 1 to the enemy's max hit. A death ends the fight, and offline progress stops there. Against the enemy chosen above the page plays that out over many attacks; a food marked "cannot keep up" would get you killed more than once per 100 hours and is left out of the best three, and "wastes" is the average healing lost past your maximum health. Market prices are what the whole quantity would cost working up through the current sell offers, not just the cheapest one, so they change with the amount of health you ask for; "not enough on sale" means even all the visible offers fall short.</p>`;
 
     const route = (id, rows, empty) => IC.ui.table(el.querySelector(id), {
       rows, sort: 5, dir: 1, limit: 5, rowClass: (x) => (x.missing.length ? 'locked' : ''), empty,
       cols: [
         { label: 'Food', val: (x) => IC.itemName(x.food.id), html: (x) => `${IC.ui.itemLink(x.food.id)}${this.tags(x)}${this.steps(x) ? `<div class="muted small">${esc(this.steps(x))}</div>` : ''}` },
-        { label: 'Heals', num: true, val: (x) => x.food.heal, html: (x) => (hp ? `${x.food.heal} <span class="muted small">${fmt.pct(x.food.heal / hp, 0)}</span>` : x.food.heal), title: 'Health per piece, and as a share of your maximum health' },
+        { label: 'Heals', num: true, val: (x) => x.heal, html: (x) => (hp ? `${x.heal} <span class="muted small">${fmt.pct(x.heal / hp, 0)}</span>` : x.heal), title: 'Health per piece, and as a share of your maximum health' },
         { label: 'Gold each', num: true, val: (x) => x.gold, html: (x) => fmt.int(x.gold), title: 'Gold paid per piece' },
         { label: 'Time each', num: true, val: (x) => x.hours, html: (x) => this.secs(x.hours), title: 'Your time per piece, at the speed boost above' },
         { label: 'Gold / health', num: true, val: (x) => x.gPerHp, html: (x) => fmt.dec(x.gPerHp, 1), title: 'Gold paid per health point, time not counted' },
@@ -306,7 +309,7 @@ IC.views.food = {
     $('#fIgnore').onchange = (e) => save('ignore', e.target.checked);
     $('#fThresh').onchange = (e) => save('thresh', Math.min(99, Math.max(1, Math.round(+e.target.value) || 50)));
     $('#fMin').onchange = (e) => save('minHeal', Math.max(0, +e.target.value || 0));
-    $('#fSpeed').onchange = (e) => { IC.settings.speedBoost = Math.max(0, +e.target.value || 0); IC.saveSettings(); again(); };
+    $('#fSpeed').onchange = (e) => { IC.settings.speedBoost = Math.min(IC.SPEED_CAP, Math.max(0, +e.target.value || 0)); IC.saveSettings(); again(); };
     if ($('#fMon')) $('#fMon').onchange = (e) => { D.state.monster = e.target.value; IC.store.set('dpsMonster', D.state.monster); again(); };
   },
 };

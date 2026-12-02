@@ -43,16 +43,17 @@ IC.views.drops = {
     const rows = by.get(item).map((s) => {
       const m = s.m, r = IC.combat.calc(gear, L, m, opts), lv = D.loot(m, r);
       const dropsHr = r.kills * s.chance;
-      const foodHr = food ? r.takenHr / food.heal : null, foodCost = foodHr != null && foodPrice != null ? foodHr * foodPrice : null;
+      const foodHr = food ? r.takenHr / D.heal(food, r) : null, foodCost = foodHr != null && foodPrice != null ? foodHr * foodPrice : null;
       const arrowCost = D.arrowCost(r).costHr;
       return {
         s, m, r, dropsHr, itemsHr: r.kills * s.qty, hoursPer: dropsHr > 0 ? 1 / dropsHr : null, killsPer: 1 / s.chance,
         foodHr, foodCost, arrowCost, lootHr: lv.marketHr, key: lv.key, profit: lv.marketHr - (foodCost || 0) - arrowCost,
-        xpHr: r.dmgHr * r.xpMult * 5, locked: m.zone === 'exterminating' && m.req > ext, deadly: r.enemy.max >= hp && r.enemy.hit > 0,
+        xpHr: r.dmgHr * r.xpMult * 5, locked: m.zone === 'exterminating' && m.req > ext, assign: m.zone === 'exterminating', deadly: r.enemy.max >= hp && r.enemy.hit > 0,
       };
     });
     // The two picks leave bosses out when a normal enemy drops the item: a boss needs a key for every kill.
-    const can = rows.filter((x) => !x.locked && x.dropsHr > 0), open = can.some((x) => !x.m.boss) ? can.filter((x) => !x.m.boss) : can;
+    // and an Exterminating enemy can only be fought while it is your assignment.
+    const can = rows.filter((x) => !x.locked && x.dropsHr > 0), free = (x) => !x.m.boss && !x.assign, open = can.some(free) ? can.filter(free) : can;
     const fastest = open.slice().sort((a, b) => b.dropsHr - a.dropsHr)[0] || null;
     const richest = open.slice().sort((a, b) => b.profit - a.profit)[0] || null;
     const it = game.items[item] || {}, ask = it.noTrade ? null : IC.buyCost(item), sell = IC.sellValue(item);
@@ -77,13 +78,13 @@ IC.views.drops = {
             ${fastest && ask != null ? stat('Farming against buying', `${fmt.short(fastest.itemsHr * ask)} gold/hr`, `what the ${fmt.dec(fastest.itemsHr, fastest.itemsHr < 10 ? 2 : 1)} per hour from ${esc(IC.pretty(fastest.m.key))} would cost to buy`) : ''}
           </div>
           <div id="xT"></div>
-          <p class="muted small" style="margin-top:10px">Starts on the ten best by drops per hour; click a heading to sort by anything else, and an enemy's name for its full drop table. <b>Drop chance</b> is per kill, straight from the game's loot table, the same figure the wiki shows; a kill gives at most one line of the table and often nothing. <b>Loot/hr</b> is everything the enemy drops, this item included, at the sell price chosen above${rows.some((x) => x.key) ? ', less one key per boss kill' : ''}. <b>Profit/hr</b> is that less the ${food ? esc(IC.itemName(food.id)) : 'food'} eaten${foodPrice == null ? ' (no price known, so not counted)' : ` at ${fmt.int(foodPrice)} gold each`}${bow ? ' and the arrows shot' : ''}. Food is damage taken ÷ ${food ? fmt.int(food.heal) : '?'} health a piece, a long-run average with no healing wasted. Drops per hour are averages too: a 1% drop takes 100 kills on average, but one time in three it takes more than 110. Gear, boosts and levels are the ones on the <button class="link" data-goto="dps">DPS Calculator</button> tab, and gear changed here changes there. Bosses need a key for every kill and you can normally hold only one at a time, so the fastest and most profit picks skip them when a normal enemy drops the item. Invocation spirits are not listed because a ritual picks its spirit at random. It does not check that you survive: watch the enemy's max hit against your ${hp} health.</p>
+          <p class="muted small" style="margin-top:10px">Starts on the ten best by drops per hour; click a heading to sort by anything else, and an enemy's name for its full drop table. <b>Drop chance</b> is per kill, straight from the game's loot table, the same figure the wiki shows; a kill gives at most one line of the table and often nothing. <b>Loot/hr</b> is everything the enemy drops, this item included, at the sell price chosen above${rows.some((x) => x.key) ? ', less one key per boss kill' : ''}. <b>Profit/hr</b> is that less the ${food ? esc(IC.itemName(food.id)) : 'food'} eaten${foodPrice == null ? ' (no price known, so not counted)' : ` at ${fmt.int(foodPrice)} gold each`}${bow ? ' and the arrows shot' : ''}. Food is damage taken ÷ ${food ? fmt.int(food.heal) : '?'} health a piece, a long-run average with no healing wasted. Drops per hour are averages too: a 1% drop takes 100 kills on average, but one time in three it takes more than 110. Gear, boosts and levels are the ones on the <button class="link" data-goto="dps">DPS Calculator</button> tab, and gear changed here changes there. Bosses need a key for every kill and you can normally hold only one at a time, so the fastest and most profit picks skip them when a normal enemy drops the item. Exterminating enemies can only be fought while they are your active assignment, so they are skipped the same way. Invocation spirits are not listed because a ritual picks its spirit at random. It does not check that you survive: watch the enemy's max hit against your ${hp} health.</p>
         </div>
       </div>`;
 
     const tags = (x) => (x === fastest ? '<span class="tag good">fastest</span>' : '') + (x === richest ? '<span class="tag good">most profit</span>' : '')
       + (x.m.boss ? `<span class="tag" title="${x.m.keyId != null ? esc(`Needs ${IC.itemName(x.m.keyId)} for every kill${x.key ? `, ${fmt.int(x.key)} gold each` : ', no price known'}`) : ''}">boss</span>` : '')
-      + (x.locked ? `<span class="tag warn">Exterminating ${x.m.req}</span>` : '')
+      + (x.assign ? `<span class="tag ${x.locked ? 'warn' : ''}" title="Exterminating enemies can only be fought while they are your active assignment${x.locked ? `, and this one needs Exterminating ${x.m.req}` : ''}">assignment only${x.locked ? ` · Exterminating ${x.m.req}` : ''}</span>` : '')
       + (x.deadly ? `<span class="tag warn" title="Its max hit of ${x.r.enemy.max} is at least your ${hp} health">can one-shot you</span>` : '')
       + (x.r.weak ? '<span class="tag good">weakness</span>' : '');
     const n = (v, d) => (v == null ? '<span class="muted">–</span>' : d == null ? fmt.int(v) : fmt.dec(v, d));

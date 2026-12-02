@@ -2,7 +2,7 @@
 IC.data = { game: null, names: null, prices: new Map(), summary: new Map(), profile: null, ranks: null, holiday: null };
 IC.GOLD = 19;
 const MIN = 60000, HOUR = 3600000;
-const GAME_V = 16; // bump when slimGame's output shape changes, so cached copies are rebuilt
+const GAME_V = 17; // bump when slimGame's output shape changes, so cached copies are rebuilt
 
 // ---------- game config ----------
 // The endpoint returns MongoDB shell-style JSON (ObjectId("...") etc.), so it is cleaned before parsing.
@@ -29,12 +29,14 @@ function normLoot(list, scale = 1, relative = false) {
   });
 }
 
-// Mastery capes: one skill's boost, or every combat skill's for the completionist cape of the same tier.
+// Skill boosts on equipment (mastery capes), in percent by skill, for the skills combat uses. A completionist cape
+// gives each skill the boost of that skill's own cape at the same tier (game code): 5% a tier, Exterminating 6%.
 function capeBoost(i) {
-  const b = i.SkillBoost;
-  if (b && b.BoostPercentage > 0 && b.Skill >= 1 && b.Skill <= 5) return { [IC.skillById(b.Skill)]: b.BoostPercentage };
+  const b = i.SkillBoost, COMBAT = ['attack', 'strength', 'defence', 'archery', 'magic', 'exterminating'];
+  const sk = b && b.BoostPercentage > 0 ? IC.skillById(b.Skill) : null;
+  if (sk && COMBAT.includes(sk)) return { [sk]: b.BoostPercentage };
   const t = /^completionist_cape_tier_(\d)$/.exec(i.Name || '');
-  if (t) { const pct = 5 * +t[1]; return { attack: pct, strength: pct, defence: pct, archery: pct, magic: pct }; }
+  if (t) { const pct = 5 * +t[1]; return { attack: pct, strength: pct, defence: pct, archery: pct, magic: pct, exterminating: 6 * +t[1] }; }
   return null;
 }
 
@@ -108,8 +110,8 @@ function slimGame(g) {
   const shop = {};
   for (const s of g.ShopItems.Items) if (s.ShopType === 0 && s.RewardType === 0 && s.Cost > 0) shop[s.EntityId] = s.Cost;
   const S = g.SharedSettings.Settings;
-  const potion = {}; // effect strength (%) by potion item key
-  for (const i of g.Items.Items) { const d = i.PotionType ? ((g.PotionData || {}).Items || []).find((x) => x.PotionType === i.PotionType) : null; if (d) potion[i.Name] = d.EffectStrengthPercentage || 0; }
+  const potion = {}, potionChance = {}; // effect strength (%) and trigger chance (%) by potion item key
+  for (const i of g.Items.Items) { const d = i.PotionType ? ((g.PotionData || {}).Items || []).find((x) => x.PotionType === i.PotionType) : null; if (d) { potion[i.Name] = d.EffectStrengthPercentage || 0; potionChance[i.Name] = d.ChanceOfTriggeringEffect || 0; } }
   // Exterminating: each master hands out one of its assignments at random, by weight, among those the player's level allows.
   const X = g.ExterminatingInfo || {};
   const exterm = {
@@ -127,7 +129,7 @@ function slimGame(g) {
       itemCosts: (u.ItemCosts || []).map((c) => ({ id: c.Item, amt: c.Amount })),
       reqs: (u.SkillRequirements || []).map((r) => ({ skill: IC.skillById(r.Skill), levels: r.Requirements || [] })),
     })),
-    settings: { tax: S.PlayerShopTaxPercentage, offlineBase: S.BaseOfflineProgressCapHours, offlinePremium: S.OfflineHoursFromPremium, respawnMs: S.EnemyRespawnTimeMS, eventXp: S.CombatExperienceEventExpMultiplier || 6, unarmedMs: S.UnarmedAttackSpeedMS || 3600, weakDef: S.CombatNpcWeaknessDefenceReductionPct || 20, weakDmg: S.CombatNpcWeaknessDamageBoostPct || 20, potion, dailyXp: S.DailyAdsExperienceBoostPct || 30, version: S.ConfigVersion },
+    settings: { tax: S.PlayerShopTaxPercentage, offlineBase: S.BaseOfflineProgressCapHours, offlinePremium: S.OfflineHoursFromPremium, respawnMs: S.EnemyRespawnTimeMS, eventXp: S.CombatExperienceEventExpMultiplier || 6, unarmedMs: S.UnarmedAttackSpeedMS || 3600, weakDef: S.CombatNpcWeaknessDefenceReductionPct || 20, weakDmg: S.CombatNpcWeaknessDamageBoostPct || 20, potion, potionChance, dailyXp: S.DailyAdsExperienceBoostPct || 30, version: S.ConfigVersion },
   };
 }
 
@@ -192,13 +194,13 @@ IC.UPGRADE_INFO = {
   powerForager: { group: 'Skilling', used: 1, per: 10, fx: (v) => `${v}% chance to double foraged loot` },
   farmingTrickery: { group: 'Skilling', used: 1, per: 10, fx: (v) => `${v}% chance to save your seeds` },
   plankBargain: { group: 'Skilling', used: 1, per: 30, fx: (v) => `Carpentry gold cost down ${v}%` },
-  smeltingMagic: { group: 'Skilling', used: 1, per: 10, fx: (v) => `${v}% chance not to use up ore when smelting (not Astronomical or Otherworldly)` },
+  smeltingMagic: { group: 'Skilling', used: 1, per: 10, fx: (v) => `${v}% chance that a smelt uses up none of its inputs (not Astronomical or Otherworldly)` },
   mostEfficientFisherman: { group: 'Skilling', used: 1, per: 10, fx: (v) => `${v}% of caught fish are cooked for you (needs the Cooking level; can be switched off in game)` },
   betterFisherman: { group: 'Skilling', used: 1, per: 25, fx: (v) => `${v}% XP for the extra fish from The fisherman` },
   betterLumberjack: { group: 'Skilling', used: 1, per: 25, fx: (v) => `${v}% XP for the extra logs from The lumberjack` },
   arrowCrafter: { group: 'Skilling', used: 1, per: 10, fx: (v) => `${v}% more arrows per craft` },
-  delicateManufacturing: { group: 'Skilling', used: 1, per: 20, fx: (v) => `${v}% less flax for non-astronomical fabrics` },
-  prestigiousWoodworking: { group: 'Skilling', used: 1, per: 10, fx: (v) => `${v}% more gold for planks sold to the game` },
+  delicateManufacturing: { group: 'Skilling', used: 1, per: 20, fx: () => '20% less flax for non-astronomical fabrics' },
+  prestigiousWoodworking: { group: 'Skilling', used: 1, per: 10, fx: (v) => `${v}% more gold for planks and heartwood sold to the game` },
   'ammo-saver': { group: 'Combat', used: 1, label: 'Ammo saver', per: 15, fx: (v) => `${v}% chance to save the arrow on a shot` },
   monsterHunter: { group: 'Combat', used: 1, per: 20, fx: (v) => `${v}% more damage to clan quest monsters` },
   upgrade_bounty_hunter: { group: 'Combat', used: 1, per: 10, fx: (v) => `+${v}% offensive stats against your Exterminating assignment` },
@@ -287,7 +289,7 @@ IC.sellValue = function (id, mode) {
   mode = mode || IC.settings.sellMode;
   const it = IC.data.game.items[id], p = IC.data.prices.get(id), s = IC.data.summary.get(id);
   let shop = it && !it.noShop && it.base > 0 ? it.base : 0;
-  if (shop && /_plank$/.test(it.key)) shop *= 1 + IC.upVal('prestigiousWoodworking', 10) / 100; // planks sold to the game pay more
+  if (shop && /plank|heartwood/.test(it.key) && IC.upTier('prestigiousWoodworking') > 0) shop *= 1 + IC.upVal('prestigiousWoodworking', 10, 1) / 100; // planks and heartwood sold to the game pay more (always the first tier's value)
   let market = 0;
   if (it && !it.noTrade) {
     if (mode === 'instant') market = p ? p.highestBuyPrice || 0 : 0;
@@ -314,14 +316,16 @@ IC.canDo = function (task) {
 // Fitted to in-game values: base + (100% - base) × average of level/cap over the task's advantage skills.
 IC.successChance = function (task) {
   if (task.baseSuccess == null) return null;
-  if (!IC.levels || !task.adv.length) return task.baseSuccess;
+  if (!IC.levels || !task.adv.length) return Math.min(1, task.baseSuccess + (IC.settings.groupEffort ? 0.10 : 0));
   const f = task.adv.reduce((a, x) => a + Math.min(IC.levels[x.skill] || 1, x.cap) / x.cap, 0) / task.adv.length;
-  return task.baseSuccess + (1 - task.baseSuccess) * f;
+  // Group effort (clan upgrade) adds flat percentage points; the game caps the total at 100%.
+  return Math.min(1, task.baseSuccess + (1 - task.baseSuccess) * f + (IC.settings.groupEffort ? 0.10 : 0));
 };
-// A task's outputs and inputs once the character's Local market upgrades are applied (see IC.upTier), per the wiki's
-// upgrade pages. Returns { out, costs, xp (multiplier), notes }. Assumptions the wiki leaves open: the doubling upgrades
-// act on the task's main item; Smelting magic saves every ore of a smelt, coal included, and skips the Astronomical and
-// Otherworldly bars altogether; Most efficient fisherman turns that share of the catch into the cooked fish.
+// A task's outputs and inputs once the character's Local market upgrades are applied (see IC.upTier). Returns
+// { out, costs, xp (multiplier), notes }. Rules read from the game client: the doubling upgrades act on the task's main
+// item; Smelting magic saves the whole cost of a smelt; Plank bargain's factor is rounded to one decimal and the gold
+// rounded up; Delicate manufacturing is a fixed 20%; Arrow crafter's output is rounded; Most efficient fisherman cooks
+// its share of the catch, doubles included. Values per tier come from the game data, with the wiki's as a fallback.
 IC.taskFx = function (task) {
   const items = IC.data.game.items, key = (id) => (items[id] || {}).key || '', notes = [];
   let out = task.out, costs = task.costs, xp = 1;
@@ -345,19 +349,27 @@ IC.taskFx = function (task) {
     }
   }
   if (task.skill === 'farming') { const p = IC.upVal('farmingTrickery', 10); if (p && costs.some((c) => /seed/.test(key(c.id)))) { cut((c) => /seed/.test(key(c.id)), 1 - p / 100); notes.push(`Farming trickery: ${p}% of seeds saved`); } }
-  if (task.sub === 'smelting' && !/^(astronomical|otherworldly)_/.test(task.key)) { const p = IC.upVal('smeltingMagic', 10); if (p) { cut((c) => /_ore$/.test(key(c.id)), 1 - p / 100); notes.push(`Smelting magic: ${p}% of ore saved`); } }
-  if (task.skill === 'carpentry') { const p = IC.upVal('plankBargain', 30); if (p && costs.some((c) => c.id === IC.GOLD)) { cut((c) => c.id === IC.GOLD, 1 - Math.min(p, 100) / 100); notes.push(`Plank bargain: gold cost down ${p}%`); } }
-  if (task.sub === 'crafting_fabric' && !/^astronomical_/.test(task.key)) { const p = IC.upVal('delicateManufacturing', 20); if (p) { cut((c) => /flax/.test(key(c.id)), 1 - p / 100); notes.push(`Delicate manufacturing: ${p}% less flax`); } }
-  if (task.sub === 'crafting_ammunition') { const p = IC.upVal('arrowCrafter', 10); if (p) { main(1 + p / 100); notes.push(`Arrow crafter: ${p}% more arrows`); } }
+  if (task.sub === 'smelting' && !/^(astronomical|otherworldly)_/.test(task.key)) { const p = IC.upVal('smeltingMagic', 10); if (p) { cut(() => true, 1 - p / 100); notes.push(`Smelting magic: ${p}% of smelts use up nothing`); } }
+  if (task.skill === 'carpentry') { const p = IC.upVal('plankBargain', 30); if (p && costs.some((c) => c.id === IC.GOLD)) { costs = costs.map((c) => (c.id === IC.GOLD ? Object.assign({}, c, { amt: Math.ceil(Math.round((1 - Math.min(p, 100) / 100) * 10) / 10 * c.amt) }) : c)); notes.push(`Plank bargain: gold cost down ${p}%`); } }
+  if (task.sub === 'crafting_fabric' && !/^astronomical_/.test(task.key)) { const p = IC.upTier('delicateManufacturing') > 0 ? 20 : 0; if (p) { cut((c) => /flax/.test(key(c.id)), 1 - p / 100); notes.push(`Delicate manufacturing: ${p}% less flax`); } }
+  if (task.sub === 'crafting_ammunition') { const p = IC.upVal('arrowCrafter', 10); if (p) { out = out.map((o) => (o.id === task.mainOut && o.chance == null ? Object.assign({}, o, { amt: Math.round(o.amt * (1 + p / 100)) }) : o)); notes.push(`Arrow crafter: ${p}% more arrows`); } }
   return { out, costs, xp, notes };
+};
+// Real time of one action in ms (game code): the speed boost shortens the action, time = BaseTime × (1 − speed%),
+// truncated to whole ms, and never under 20% of the base time. Double the actions therefore needs 50% speed, not 100%.
+IC.SPEED_CAP = 80;
+IC.taskTime = function (task) {
+  const s = Math.max(0, IC.settings.speedBoost || 0);
+  return Math.max(Math.trunc(task.time * (100 - s) / 100 + 1e-9), Math.trunc(task.time * (100 - IC.SPEED_CAP) / 100 + 1e-9), 1);
 };
 IC.calcTask = function (task, mode) {
   const S = IC.settings, base = task;
   const fx = IC.taskFx(task);
   task = Object.assign({}, base, { out: fx.out, costs: fx.costs, xp: base.xp * fx.xp });
   const success = IC.successChance(task);
-  const perHr = (HOUR / task.time) * (1 + (S.speedBoost || 0) / 100);
-  const xpHr = task.xp * perHr * (1 + (S.xpBoost || 0) / 100);
+  const perHr = HOUR / IC.taskTime(base);
+  // A failed plunder gives no experience (the game only awards it on success).
+  const xpHr = task.xp * perHr * (1 + (S.xpBoost || 0) / 100) * (success == null ? 1 : success);
   let cost = 0, rev = 0, unknownIn = false, unknownOut = false, shopSold = false, minVolRatio = Infinity;
   for (const c of task.costs) {
     const price = IC.buyCost(c.id);
@@ -374,7 +386,7 @@ IC.calcTask = function (task, mode) {
   const profit = rev - cost;
   return {
     out: fx.out, costs: fx.costs, xpEach: task.xp, ups: fx.notes, perHr, xpHr, costHr: cost * perHr, revHr: rev * perHr, profitHr: known ? profit * perHr : null, profitPer: known ? profit : null,
-    goldPerXp: known && task.xp > 0 ? profit / (task.xp * (1 + (S.xpBoost || 0) / 100)) : null,
+    goldPerXp: known && task.xp > 0 && success !== 0 ? profit / (task.xp * (1 + (S.xpBoost || 0) / 100) * (success == null ? 1 : success)) : null,
     unknownIn, unknownOut, shopSold, success,
     // "thin": the whole market trades less of this in a week than you would make in a day
     thin: minVolRatio < 1, vol7: task.mainOut != null ? IC.vol7(task.mainOut) : null,

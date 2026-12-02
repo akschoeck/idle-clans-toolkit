@@ -34,7 +34,7 @@ IC.views.skilling = {
       <div class="controls">
         <label>Skill <select id="kSkill">${skills.map((s) => `<option value="${s}">${esc(IC.skillName(s))}${IC.levels ? ` (${IC.levels[s]})` : ''}</option>`).join('')}</select></label>
         <label>Task <select id="kTask"></select></label>
-        <label title="Total skilling speed boost from tools, upgrades, clan and potions">Speed boost <input type="number" id="kSpeed" min="0" max="500" value="${IC.settings.speedBoost}"> %</label>
+        <label title="Total skilling speed boost from tools, capes, outfit pieces and enchantments. It shortens each action: 50% means twice as many per hour, and the game stops at 80%.">Speed boost <input type="number" id="kSpeed" min="0" max="80" value="${IC.settings.speedBoost}"> %</label>
         <label title="Total XP boost, e.g. 10 for the two +5% boosts shown in game">XP boost <input type="number" id="kXp" min="0" max="500" value="${IC.settings.xpBoost}"> %</label>
         ${IC.ui.sellModeSelect()}
       </div>
