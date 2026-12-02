@@ -2,7 +2,7 @@
 IC.data = { game: null, names: null, prices: new Map(), summary: new Map(), profile: null, ranks: null, holiday: null };
 IC.GOLD = 19;
 const MIN = 60000, HOUR = 3600000;
-const GAME_V = 15; // bump when slimGame's output shape changes, so cached copies are rebuilt
+const GAME_V = 16; // bump when slimGame's output shape changes, so cached copies are rebuilt
 
 // ---------- game config ----------
 // The endpoint returns MongoDB shell-style JSON (ObjectId("...") etc.), so it is cleaned before parsing.
@@ -16,8 +16,9 @@ function parseGameData(text) {
   return slimGame(JSON.parse(clean));
 }
 
-// relative: every roll yields exactly one entry, so weights are shares of their total (true for monster kills:
-// with this the loot per hour matches the game's own panel, without it the values come out at about half).
+// Loot weights are percentages: a kill rolls once and a table that sums to under 100 leaves the rest as no drop.
+// Checked against offline-progress reports (112 trolls, 39 zombies, 2026-12-02): the counts fit the raw weights and
+// rule out weights as shares of the table's total. relative: only for tables known to always pay out (supply crates).
 function normLoot(list, scale = 1, relative = false) {
   if (!list || !list.length) return [];
   const sum = list.reduce((a, l) => a + (l.Weight || 0), 0);
@@ -80,7 +81,7 @@ function slimGame(g) {
               mStrB: t.EnemyMagicStrengthBonus || 0, mAccB: t.EnemyMagicAccuracyBonus || 0,
               defB: t.EnemyDefenceBonus || 0, aDefB: t.EnemyArcheryDefenceBonus || 0, mDefB: t.EnemyMagicDefenceBonus || 0,
             },
-            loot: normLoot(t.Loot, 1, !event), // event rolls can come up empty, so those weights stay percentages
+            loot: normLoot(t.Loot),
           });
           continue;
         }
