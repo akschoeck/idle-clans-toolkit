@@ -2,7 +2,7 @@
 IC.data = { game: null, names: null, prices: new Map(), summary: new Map(), profile: null, ranks: null, holiday: null };
 IC.GOLD = 19;
 const MIN = 60000, HOUR = 3600000;
-const GAME_V = 14; // bump when slimGame's output shape changes, so cached copies are rebuilt
+const GAME_V = 15; // bump when slimGame's output shape changes, so cached copies are rebuilt
 
 // ---------- game config ----------
 // The endpoint returns MongoDB shell-style JSON (ObjectId("...") etc.), so it is cleaned before parsing.
@@ -24,7 +24,7 @@ function normLoot(list, scale = 1, relative = false) {
   const div = (relative && sum > 0) || sum > 100.5 ? sum : 100; // otherwise weights are percentages unless a table overshoots 100
   return list.map((l) => {
     const min = l.ItemAmountMin || 1, max = Math.max(l.ItemAmountMax || 1, min);
-    return { id: l.ItemId, chance: (l.Weight / div) * scale, min, max, avg: (min + max) / 2 };
+    return { id: l.ItemId, chance: (l.Weight / div) * scale, w: l.Weight || 0, min, max, avg: (min + max) / 2 };
   });
 }
 
