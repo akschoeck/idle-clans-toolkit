@@ -15,6 +15,7 @@ IC.views.market = {
   render(el) {
     const st = this.state;
     el.innerHTML = `<h2>Market</h2>
+      ${IC.ui.ironNote('this character cannot buy from or list on the player market, so this tab is for reference only. Tokens are the one thing an ironman can pass to and from normal characters.')}
       <div class="subtabs">${Object.entries(this.subs).map(([k, v]) => `<button data-sub="${k}" aria-pressed="${k === st.sub}">${v}</button>`).join('')}</div>
       <div id="mkBody"></div>`;
     el.querySelectorAll('[data-sub]').forEach((b) => b.onclick = () => { st.sub = b.dataset.sub; this.render(el); });
@@ -53,8 +54,8 @@ IC.views.market = {
         rows, sort: 6, limit: 50, empty: 'No profitable spreads at this volume. Try lowering the minimum.',
         cols: [
           { label: 'Item', val: (r) => IC.itemName(r.id), html: (r) => IC.ui.itemLink(r.id) + (r.stale ? '<span class="tag warn" title="Sell offer is over 1.5× the 7-day average price">stale ask?</span>' : '') },
-          { label: 'Buy at', num: true, val: (r) => r.buy, html: (r) => fmt.int(r.buy) },
-          { label: 'Sell at', num: true, val: (r) => r.sell, html: (r) => fmt.int(r.sell) },
+          { label: 'Your buy offer', num: true, val: (r) => r.buy, html: (r) => fmt.int(r.buy), title: 'Price to list your buy offer at: 1 above the highest current buy offer (roughly what you could instantly sell for). You wait for sellers to fill it.' },
+          { label: 'Your sell offer', num: true, val: (r) => r.sell, html: (r) => fmt.int(r.sell), title: 'Price to relist at: 1 under the lowest current sell offer (roughly what you could instantly buy for). You wait for buyers to fill it.' },
           { label: 'Margin', num: true, val: (r) => r.margin, html: (r) => `<span class="good">${fmt.short(r.margin)}</span>`, title: 'Profit per unit after tax' },
           { label: 'ROI', num: true, val: (r) => r.roi, html: (r) => fmt.pct(r.roi) },
           { label: 'Vol/day', num: true, val: (r) => r.volDay, title: 'Average units traded per day over the last week' },

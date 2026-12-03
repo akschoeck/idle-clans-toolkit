@@ -22,7 +22,7 @@ IC.views.food = {
   price(id, mode, need) {
     const it = IC.data.game.items[id], p = IC.data.prices.get(id) || {}, shop = IC.data.game.shop[id];
     let price = null, vol = null;
-    if (it && !it.noTrade) {
+    if (it && !it.noTrade && !IC.ironman()) {
       const ask = p.lowestSellPrice > 0 ? p.lowestSellPrice : null;
       if (mode === 'bid' && p.highestBuyPrice > 0) price = ask ? Math.min(p.highestBuyPrice + 1, ask) : p.highestBuyPrice + 1;
       else if (ask) {
@@ -214,6 +214,7 @@ IC.views.food = {
       <br>For ${fmt.int(o.target)} health: ${fmt.int(x.pieces)} pieces, ${fmt.short(x.totGold)} gold${x.hours ? `, ${IC.views.skilling.dur(x.totHours)}` : ''}${x.eatHr ? `<br>Fighting ${esc(IC.pretty(m.key))}: ${fmt.dec(x.eatHr, 1)} eaten per hour, ${fmt.short(x.eatHr * x.gold)} gold per hour` : ''}</div></div>`;
 
     el.innerHTML = `<h2>Food</h2>
+      ${IC.ui.ironNote('nothing can be bought on the player market, so only the gold shop counts as a place to buy. Expect "Make from scratch" to be the only route for most foods.')}
       <p class="muted">Every food in the game, three ways to get it, ranked by what a point of health really costs you: the gold you pay plus the time you spend, with that time priced at what you could earn instead.</p>
       ${p ? '' : IC.ui.needUser()}
       <div class="controls">

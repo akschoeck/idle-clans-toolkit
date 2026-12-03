@@ -264,7 +264,7 @@ IC.views.dps = {
   },
   gearChanged() { const g = this.gearFor(), w = this.worn(); return Object.keys(Object.assign({}, g, w)).some((k) => (g[k] == null ? -1 : g[k]) !== (w[k] == null ? -1 : w[k])); },
   loot(m, r) {
-    const loot = IC.combatLoot(m), shop = IC.lootValue(loot, 'shop').total, market = IC.lootValue(loot).total, key = m.keyId != null ? IC.buyCost(m.keyId) || 0 : 0;
+    const loot = IC.combatLoot(m), shop = IC.lootValue(loot, 'shop').total, market = IC.lootValue(loot).total, key = m.keyId != null ? IC.useCost(m.keyId) || 0 : 0;
     const perHr = m.lootEvery ? r.dmgHr / m.lootEvery : r.kills; // event bosses roll loot per 500 damage, not per kill
     return { shop, market, key, shopHr: shop * perHr, marketHr: (market - key) * perHr };
   },
@@ -272,7 +272,7 @@ IC.views.dps = {
   arrowList() { const N = IC.data.names; return IC.data.game.items.filter((i) => i && !i.dead && i.stats.aStr > 0 && (N.get(i.id) || {}).equipmentSlot === 'ammunition').sort((a, b) => a.stats.aStr - b.stats.aStr); },
   // What the arrows shot in an hour cost to buy, for a result from IC.combat.calc.
   arrowCost(r) {
-    const price = r.ammo && r.arrowsHr > 0 && !r.ammo.noTrade ? IC.buyCost(r.ammo.id) : null;
+    const price = r.ammo && r.arrowsHr > 0 && !r.ammo.noTrade ? IC.useCost(r.ammo.id) : null;
     return { price, perHr: r.arrowsHr, costHr: r.arrowsHr * (price || 0) };
   },
   // The same fight with each arrow in turn: what the extra damage earns against what the arrows cost.
@@ -307,8 +307,8 @@ IC.views.dps = {
       const k = this.arrowCost(r), isArrow = r.ammo && r.ammo.stats.aStr > 0, after = lv.marketHr - k.costHr;
       const best = this.arrowRows(r, m).reduce((b, x) => (!b || x.net > b.net ? x : b), null);
       arrows = row('Arrows used per hour', !isArrow ? '<span class="warn">no arrows on</span>' : r.ammo.keep ? '0 <span class="muted small">never used up</span>' : fmt.int(k.perHr), `${fmt.int(r.attacksHr)} shots per hour, one arrow each${r.ammoSave ? `, less the ${r.ammoSave}% your Ammo saver keeps` : ''}`)
-        + row('Arrow cost per hour', isArrow && !r.ammo.keep && k.price == null ? 'no price' : fmt.int(k.costHr), k.price == null ? '' : `${IC.itemName(r.ammo.id)} at ${fmt.int(k.price)} gold each, the cheapest current offer`)
-        + row('Market loot per hour after arrows', `<span class="${after >= 0 ? 'good' : 'bad'}">${fmt.int(after)}</span>`, 'Loot per hour, player market, less the arrow cost per hour')
+        + row('Arrow cost per hour', isArrow && !r.ammo.keep && k.price == null ? 'no price' : fmt.int(k.costHr), k.price == null ? '' : `${IC.itemName(r.ammo.id)} at ${fmt.int(k.price)} gold each, ${IC.costWord()}`)
+        + row((IC.ironman() ? 'Shop' : 'Market') + ' loot per hour after arrows', `<span class="${after >= 0 ? 'good' : 'bad'}">${fmt.int(after)}</span>`, (IC.ironman() ? 'Loot per hour at game shop prices' : 'Loot per hour, player market') + ', less the arrow cost per hour')
         + (best ? row('Best arrow for gold here', `${esc(IC.itemName(best.a.id))} ${best.cur ? '<span class="tag good">selected</span>' : `<span class="small good">+${fmt.int(best.net - after)}/hr</span>`}`, 'The arrow that leaves the most gold per hour after paying for the arrows. The Arrows card below compares them all.') : '');
     }
     const why = (label) => (lootLink && !m.event ? `<button class="link" data-lootinfo title="Show how this is worked out">${label}</button>` : label);
@@ -344,7 +344,7 @@ IC.views.dps = {
   bestHtml() {
     const st = this.state, foods = this.foods();
     const food = foods.find((f) => f.id === IC.store.get('dpsFood', null)) || foods[Math.floor(foods.length / 2)];
-    const foodPrice = food && !food.noTrade ? IC.buyCost(food.id) : null;
+    const foodPrice = food && !food.noTrade ? IC.useCost(food.id) : null;
     const maxLvl = +st.topMax || Infinity, ext = (IC.levels && IC.levels.exterminating) || 1;
     const items = IC.data.game.items, bow = ((st.gear.rightHand >= 0 && items[st.gear.rightHand]) || {}).style === 5, withArrows = bow && st.topArrow;
     const curArrow = st.gear.ammunition == null ? -1 : st.gear.ammunition, arrowOpts = this.arrowList();
@@ -375,7 +375,7 @@ IC.views.dps = {
         <label><input type="checkbox" data-top="topExtOn" ${st.topExtOn ? 'checked' : ''}> Exterminating enemies</label>
         <label${st.topExtOn ? '' : ' class="muted"'}><input type="checkbox" data-top="topExt" ${st.topExt ? 'checked' : ''} ${st.topExtOn ? '' : 'disabled'}> Exterminating enemies I have not unlocked</label>
         <label${bow ? '' : ' class="muted"'} title="${bow ? 'Take the arrows you shoot off the gold per hour' : 'Only applies with a bow or crossbow as your weapon'}"><input type="checkbox" data-top="topArrow" ${withArrows ? 'checked' : ''} ${bow ? '' : 'disabled'}> Arrow costs</label>
-        ${withArrows ? `<label title="Changes the Ammunition slot in the gear on the left">Arrow <select id="dTopArrow">${arrowOpts.some((a) => a.id === curArrow) ? '' : `<option value="${curArrow}" selected>${curArrow >= 0 && items[curArrow] ? esc(IC.itemName(curArrow)) : 'None'}</option>`}${arrowOpts.map((a) => { const pr = a.keep || a.noTrade ? null : IC.buyCost(a.id); return `<option value="${a.id}" ${a.id === curArrow ? 'selected' : ''}>${esc(IC.itemName(a.id))} (+${a.stats.aStr} strength${a.keep ? ', never used up' : pr == null ? '' : `, ${fmt.int(pr)} each`})</option>`; }).join('')}</select></label>` : ''}</div>
+        ${withArrows ? `<label title="Changes the Ammunition slot in the gear on the left">Arrow <select id="dTopArrow">${arrowOpts.some((a) => a.id === curArrow) ? '' : `<option value="${curArrow}" selected>${curArrow >= 0 && items[curArrow] ? esc(IC.itemName(curArrow)) : 'None'}</option>`}${arrowOpts.map((a) => { const pr = a.keep || a.noTrade ? null : IC.useCost(a.id); return `<option value="${a.id}" ${a.id === curArrow ? 'selected' : ''}>${esc(IC.itemName(a.id))} (+${a.stats.aStr} strength${a.keep ? ', never used up' : pr == null ? '' : `, ${fmt.int(pr)} each`})</option>`; }).join('')}</select></label>` : ''}</div>
       <div class="cols">${list('xp', 'Top 10 by XP per hour', 'XP/hr')}${list('gold', 'Top 10 by gold per hour', 'Gold/hr')}</div>
       <p class="muted small">Recalculated whenever you change a piece of gear. XP is total combat plus Health XP (5 per damage). Gold is market loot at the sell price chosen above${food && foodPrice != null ? `, less the cost of ${esc(IC.itemName(food.id))} eaten` : ''}${withArrows ? ', less the arrows shot (one per shot, hit or miss, after your Ammo saver)' : ''}. Click an enemy to load it above.${hidden ? ` ${hidden} enemies are hidden by the unticked boxes above.` : ''} It does not check whether you can survive the fight: watch the Food/hr column and the enemy's max hit.</p></div>`;
   },
@@ -385,19 +385,19 @@ IC.views.dps = {
   foodHtml(r, m) {
     const foods = this.foods(); if (!foods.length) return '';
     const saved = IC.store.get('dpsFood', null), food = foods.find((f) => f.id === saved) || foods[Math.floor(foods.length / 2)];
-    const heal = this.heal(food, r), perHr = r.takenHr / heal, price = food.noTrade ? null : IC.buyCost(food.id), lv = this.loot(m, r);
+    const heal = this.heal(food, r), perHr = r.takenHr / heal, price = food.noTrade ? null : IC.useCost(food.id), lv = this.loot(m, r);
     const row = (label, value, title) => `<tr title="${esc(title || '')}"><td class="muted">${label}</td><td class="num"><b>${value}</b></td></tr>`;
     // Tip: the food that leaves the most gold per hour. Food cost here is damage taken × gold per health point, so that is
     // the cheapest gold per health. A cheap first offer is often tiny, so a food only counts if the amount on offer at
     // that price covers a day of this fight; when none does, the plain cheapest is named with how long it would last.
-    const perHp = (f) => { const pr = f.noTrade ? null : IC.buyCost(f.id); return pr == null ? null : pr / f.heal; };
+    const perHp = (f) => { const pr = f.noTrade ? null : IC.useCost(f.id); return pr == null ? null : pr / f.heal; };
     const lasts = (f) => { const p = IC.data.prices.get(f.id) || {}; return r.takenHr > 0 && p.lowestSellPrice > 0 && p.lowestSellPrice === IC.buyCost(f.id) ? (p.lowestPriceVolume || 0) * f.heal / r.takenHr : Infinity; };
     const priced = foods.filter((f) => perHp(f) != null).sort((a, b) => perHp(a) - perHp(b));
     const tipFood = priced.find((f) => lasts(f) >= 24) || priced[0];
     let tip = '';
     if (tipFood) {
       const hrs = lasts(tipFood), short = hrs < 24 ? ` Only ${fmt.int((IC.data.prices.get(tipFood.id) || {}).lowestPriceVolume || 0)} are on offer at that price, about ${IC.fmt.hours(hrs)} of this fight.` : '';
-      const how = `The food that costs the least gold per health point at the cheapest current offer, among foods with at least a day of this fight on offer at that price.${short}`;
+      const how = `The food that costs the least gold per health point, priced at ${IC.costWord()}, among foods with at least a day of this fight on offer at that price.${short}`;
       const mine = perHp(food), gain = mine == null ? null : r.takenHr * (mine - perHp(tipFood));
       const foodHrs = lasts(food);
       tip = tipFood.id !== food.id && mine != null && mine <= perHp(tipFood)
@@ -412,8 +412,8 @@ IC.views.dps = {
         ${row('Damage taken per hour', fmt.dec(r.takenHr, 1), 'Enemy hit chance × chance you fail to dodge × average hit (1 to its max) × its attacks per hour while it is alive')}
         ${row(`${esc(IC.itemName(food.id))} eaten per hour`, fmt.dec(perHr, perHr < 10 ? 2 : 1), `Damage taken ÷ ${fmt.int(heal)} health per piece${r.chefsHat ? ' (Chef hat: +20%)' : ''}`)}
         ${row('One piece lasts', perHr > 0 ? IC.fmt.hours(1 / perHr) : '–')}
-        ${row('Food cost per hour', price == null ? 'no price' : fmt.int(perHr * price), price == null ? '' : `${fmt.int(price)} gold each at the cheapest current offer`)}
-        ${price == null ? '' : row('Market loot per hour after food', `<span class="${lv.marketHr - perHr * price >= 0 ? 'good' : 'bad'}">${fmt.int(lv.marketHr - perHr * price)}</span>`)}
+        ${row('Food cost per hour', price == null ? 'no price' : fmt.int(perHr * price), price == null ? '' : `${fmt.int(price)} gold each, ${IC.costWord()}`)}
+        ${price == null ? '' : row((IC.ironman() ? 'Shop' : 'Market') + ' loot per hour after food', `<span class="${lv.marketHr - perHr * price >= 0 ? 'good' : 'bad'}">${fmt.int(lv.marketHr - perHr * price)}</span>`)}
       </tbody></table>
       <p class="muted small">Long-run average. It assumes every point of healing is used; eating at high health wastes some, so real use is a little higher. A hit that lands does 1 to the enemy's max hit, each equally likely.</p></div>`;
   },
@@ -424,6 +424,7 @@ IC.views.dps = {
     if (!st.monster) st.monster = IC.store.get('dpsMonster', '') || IC.data.game.monsters[0].key;
     const zones = [...new Set(IC.data.game.monsters.map((m) => m.zone))];
     el.innerHTML = `<h2>DPS calculator</h2>
+      ${IC.ui.ironNote('food, arrows and keys you use up are costed at what the game shop would have paid you for them (or the gold shop price, where it sells them), and loot is valued at game shop prices.')}
       <p class="muted">Starts from the gear ${esc(p.username)} is wearing right now. Click any piece to try a different one; the numbers update straight away.</p>
       <div class="dps-layout">
         <div class="card"><div class="dps-head"><b>Gear</b><button id="dReset" title="Re-load what you are actually wearing from the game">Reset all to worn gear</button></div><div id="dGear"></div></div>

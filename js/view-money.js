@@ -1,19 +1,19 @@
 // Money: profit per hour for every skilling task at live market prices.
 IC.views.money = {
   label: 'Money',
-  blurb: 'Gold per hour for every skilling task, using live market prices and the 1% sale tax.',
+  blurb: 'Gold per hour for every skilling task, at live market prices less the sale tax, or at game shop prices for an ironman.',
   state: { skill: 'all', doable: true, hideThin: true, q: '' },
   render(el) {
     const st = this.state;
     el.innerHTML = `
       <h2>Gold per hour</h2>
-      <p class="muted">Inputs are bought at the cheapest current offer (market or gold shop). Outputs are sold at the price you pick below, less the ${IC.data.game.settings.tax}% market tax, or to the game shop when that pays more.</p>
+      ${IC.ironman() ? `<p class="muted">Ironman prices: everything you make is sold to the game shop, and nothing is bought on the player market. An input the gold shop sells costs its shop price; any other input is one you made or gathered, and it costs what the game shop would have paid you for it. So a task that uses up materials shows the gold it adds over selling those materials as they are.</p>` : `<p class="muted">Inputs are bought at the cheapest current offer (market or gold shop). Outputs are sold at the price you pick below, less the ${IC.data.game.settings.tax}% market tax, or to the game shop when that pays more.</p>`}
       ${IC.levels ? '' : IC.ui.needUser()}
       <div class="controls">
         <label>Skill <select id="mSkill"><option value="all">All skills</option>${[...new Set(IC.data.game.tasks.map((t) => t.skill))].map((s) => `<option value="${s}">${IC.skillName(s)}</option>`).join('')}</select></label>
         ${IC.ui.sellModeSelect()}
         <label><input type="checkbox" id="mDoable"> Only what I can do</label>
-        <label title="Hides items where the whole market trades less in a week than you would produce in a day"><input type="checkbox" id="mThin"> Hide thinly traded</label>
+        ${IC.ironman() ? '<input type="checkbox" id="mThin" hidden>' : '<label title="Hides items where the whole market trades less in a week than you would produce in a day"><input type="checkbox" id="mThin"> Hide thinly traded</label>'}
         <input type="search" id="mQ" placeholder="Search task…" value="${esc(st.q)}">
       </div>
       <div id="mTable"></div>
@@ -39,7 +39,7 @@ IC.views.money = {
           { label: 'Cost/hr', num: true, val: (r) => (r.unknownIn ? null : r.costHr), html: (r) => (r.unknownIn ? '<span class="muted">no price</span>' : fmt.short(r.costHr)) },
           { label: 'Profit/hr', num: true, val: (r) => r.profitHr, html: (r) => (r.profitHr == null ? '<span class="muted">no price</span>' : `<b class="${r.profitHr >= 0 ? 'good' : 'bad'}">${fmt.short(r.profitHr)}</b>`) },
           { label: '7d volume', num: true, val: (r) => r.vol7, title: 'Units of the output traded on the market in the last 7 days' },
-        ],
+        ].filter((c) => !(IC.ironman() && c.label === '7d volume')),
       });
     };
     $('#mSkill').onchange = (e) => { st.skill = e.target.value; draw(); };

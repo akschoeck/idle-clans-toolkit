@@ -36,7 +36,7 @@ IC.views.drops = {
 
     const foods = D.foods();
     const food = foods.find((f) => f.id === IC.store.get('dpsFood', null)) || foods[Math.floor(foods.length / 2)] || null;
-    const foodPrice = food && !food.noTrade ? IC.buyCost(food.id) : null;
+    const foodPrice = food && !food.noTrade ? IC.useCost(food.id) : null;
     const bow = ((gear.rightHand >= 0 && game.items[gear.rightHand]) || {}).style === 5;
     const ext = L.exterminating || 1, hp = L.health || 1;
 
@@ -62,10 +62,11 @@ IC.views.drops = {
     const stat = (label, value, sub) => `<div class="card stat"><div class="label">${label}</div><div class="value">${value}</div><div class="muted small">${sub}</div></div>`;
 
     el.innerHTML = `<h2>Item drops</h2>
+      ${IC.ui.ironNote('food, arrows and keys you use up are costed at what the game shop would have paid you for them (or the gold shop price, where it sells them), and loot is valued at game shop prices.')}
       <p class="muted">Pick an item that more than one enemy drops. The table ranks those enemies for ${esc(p.username)} with the gear on the left, which starts from what is worn; click any piece to try another.</p>
       <div class="controls">
         <label>Item <select id="xItem">${choices.map((id) => `<option value="${id}" ${id === item ? 'selected' : ''}>${esc(IC.itemName(id))} (${by.get(id).length} enemies)</option>`).join('')}</select></label>
-        <label title="Used for the food eaten and its cost. Shared with the DPS Calculator tab.">Food <select id="xFood">${foods.map((f) => { const pr = f.noTrade ? null : IC.buyCost(f.id); return `<option value="${f.id}" ${food && f.id === food.id ? 'selected' : ''}>${esc(IC.itemName(f.id))} (heals ${fmt.int(f.heal)}${pr == null ? '' : `, ${fmt.int(pr)} each`})</option>`; }).join('')}</select></label>
+        <label title="Used for the food eaten and its cost. Shared with the DPS Calculator tab.">Food <select id="xFood">${foods.map((f) => { const pr = f.noTrade ? null : IC.useCost(f.id); return `<option value="${f.id}" ${food && f.id === food.id ? 'selected' : ''}>${esc(IC.itemName(f.id))} (heals ${fmt.int(f.heal)}${pr == null ? '' : `, ${fmt.int(pr)} each`})</option>`; }).join('')}</select></label>
         ${IC.ui.sellModeSelect()}
       </div>
       <div class="dps-layout">

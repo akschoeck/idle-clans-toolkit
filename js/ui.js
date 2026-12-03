@@ -155,9 +155,10 @@ IC.ui.itemDialog = async function (id, period) {
 };
 
 // Small helpers used by several views
+IC.ui.ironNote = (text) => (IC.ironman() ? `<div class="note"><b>Ironman:</b> ${text} <button class="link" data-goto="settings">Settings</button></div>` : '');
 IC.ui.reqText = (missing) => missing.map((m) => `${IC.skillName(m.skill)} ${m.level}`).join(', ');
 IC.ui.needUser = () => '<div class="note">Enter your in-game username at the top to tailor this page to your levels.</div>';
-IC.ui.sellModeSelect = () => `<label>Sell price <select id="sellMode">
+IC.ui.sellModeSelect = () => IC.ironman() ? `<label title="Ironman characters cannot use the player market, so everything is valued at what the game shop pays. Change this under Settings.">Sell price <select disabled><option>Game shop (ironman)</option></select></label>` : `<label>Sell price <select id="sellMode">
   <option value="avg">Daily average trade price</option><option value="instant">Instant sell (highest buy offer)</option>
   <option value="list">List at lowest sell offer</option><option value="shop">Game shop only</option></select></label>`;
 IC.ui.bindSellMode = (root, rerender) => {

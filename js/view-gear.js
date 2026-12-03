@@ -14,6 +14,7 @@ IC.views.gear = {
     const p = IC.data.profile, st = this.state;
     if (!p) { el.innerHTML = `<h2>Gear advisor</h2>${IC.ui.needUser()}`; return; }
     el.innerHTML = `<h2>Gear advisor</h2>
+      ${IC.ui.ironNote('this tab ranks gear you can buy, and an ironman can only buy from the gold shop, so only gold shop items are listed. Gear you have to make or loot is not suggested here.')}
       <p class="muted">Compares what you are wearing with every item for the same slot that you meet the level requirement for and that has a market or shop price.</p>
       <div class="controls">
         <label>Combat style <select id="gStyle">${Object.entries(IC.STYLES).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join('')}</select></label>

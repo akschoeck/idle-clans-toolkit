@@ -43,7 +43,7 @@ IC.views.home = {
     el.innerHTML = `
       ${alerts.join('')}
       <div class="grid">
-        <div class="card stat"><div class="label">${esc(p.gameMode || 'default')} character</div><div class="value">${esc(p.username)}</div>
+        <div class="card stat"><div class="label">${esc(IC.ironman() ? (IC.ironByGame() ? IC.pretty(p.gameMode) : 'Ironman (set by you)') : IC.ironByGame() ? 'Normal (set by you)' : 'Normal')} character</div><div class="value">${esc(p.username)}</div>
           <div class="muted small">${p.guildName ? 'Clan: ' + esc(p.guildDisplayName || p.guildName) : 'No clan'}</div></div>
         <div class="card stat"><div class="label">Total level</div><div class="value">${fmt.int(IC.totalLevel())}</div>
           <div class="muted small">${fmt.short(totalXp)} XP${ranks && ranks.totalLevelResult ? ' · rank #' + fmt.int(ranks.totalLevelResult.rank) : ''}</div></div>
@@ -56,7 +56,7 @@ IC.views.home = {
         ${pick('Most XP per hour', bestXp, bestXp ? `<b>${fmt.short(bestXp.xpHr)}</b> XP/hr` : '', bestXp && bestXp.profitHr != null ? fmt.signed(bestXp.profitHr) + ' gold/hr' : '')}
         ${pick('Best XP that still profits', bestBoth, bestBoth ? `<b>${fmt.short(bestBoth.xpHr)}</b> XP/hr` : '', bestBoth ? '+' + fmt.short(bestBoth.profitHr) + ' gold/hr' : '')}
       </div>
-      <p class="muted small">Picks skip thinly traded items. See the Money and XP tabs for full rankings.</p>
+      <p class="muted small">${IC.ironman() ? 'Gold is counted at game shop prices because this is an ironman character.' : 'Picks skip thinly traded items.'} See the Money and XP tabs for full rankings.</p>
       <h2>Skills</h2>
       <div class="skills">${IC.SKILLS.map((s) => {
         const L = IC.levels[s], xp = IC.xp[s], lo = IC.xpForLevel(L), hi = L < IC.MAX_LEVEL ? IC.xpForLevel(L + 1) : lo;

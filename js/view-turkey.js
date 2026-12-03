@@ -127,6 +127,7 @@ IC.views.turkey = {
     const now = IC.combat.calc(worn, IC.levels, m);
     const best = results.find((x) => x.weapon.id === st.weapon) || results[0];
     el.innerHTML = `<h2>Turkey</h2>
+      ${IC.ui.ironNote('gear prices only count the gold shop, so most pieces you do not own show as not for sale.')}
       <p class="muted">${ev
         ? `The best gear for the Big ol' Turkey, the boss of clan combat events (${fmt.int(m.hp)} HP solo), from everything ${esc(p.username)} meets the level requirement for. Everyone attacks it on the same fixed ${fmt.dec(m.fixedMs / 1000, 0)}-second timer, so weapon speed does not matter: only hit chance and max hit do. It is weak to every attack style and never hits back.`
         : `The best gear for killing the Turkey (Lvl ${m.lvl}, ${m.hp} HP) as fast as possible, from everything ${esc(p.username)} meets the level requirement for.`} Items you already wear are always considered.</p>

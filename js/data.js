@@ -215,7 +215,7 @@ IC.UPGRADE_INFO = {
   showUsTheMoney: { group: 'Combat', per: 25, fx: (v) => `${v}% chance another team member also gets boss loot` },
   'kronosWho?': { group: 'Combat', label: 'Kronos who?' },
   responsibleDrinking: { group: 'General', per: 10, fx: (v) => `Potions last ${v}% longer` },
-  lastNegotiation: { group: 'General', fx: () => 'Permanent Potion of negotiation effect' },
+  lastNegotiation: { group: 'General', used: true, fx: () => 'Permanent Potion of negotiation effect: the game shop pays more' },
   gettingInSync: { group: 'General', per: 10, fx: (v) => `${v}% more XP from clan skilling events` },
   ancientWisdom: { group: 'Skilling', fx: () => 'Read several Enchantment scrolls at once' },
   masterCrafter: { group: 'Skilling', fx: () => 'Break gemstones for Crafting XP' },
@@ -270,12 +270,35 @@ IC.itemName = function (id) {
 };
 IC.taskName = (t) => (t.mainOut != null ? IC.itemName(t.mainOut) : IC.pretty(t.key));
 
+// ---------- game mode ----------
+// Ironman and group ironman characters cannot buy from or list on the player market (wiki: Ironman, Group Ironman), so
+// for them everything is valued at what the game shop pays and nothing can be bought except from the game shop.
+// The API reports each character's mode (profile gameMode: "default", "ironman", "groupIronman"); the player can
+// overrule it per character under Settings: 'auto' (follow the game), 'on' or 'off'.
+IC.ironKey = () => 'ironman.' + (IC.data.profile ? IC.data.profile.username.toLowerCase() : '_none');
+IC.ironSetting = () => IC.store.get(IC.ironKey(), 'auto');
+IC.ironByGame = () => /iron/i.test((IC.data.profile || {}).gameMode || '');
+IC.ironman = function () { const s = IC.ironSetting(); return s === 'on' || (s !== 'off' && IC.ironByGame()); };
+
 // ---------- pricing ----------
 IC.taxMult = () => 1 - ((IC.data.game && IC.data.game.settings.tax) || 1) / 100;
-// What it costs to acquire one unit right now (cheapest of market listing and gold shop).
+// What the game shop pays for one unit, 0 when it will not take the item. From the game's own code: base value, times
+// the clan upgrade An offer they can't refuse, times the Potion of negotiation effect when Last negotiation makes it
+// permanent, times Prestigious woodworking for planks and heartwood (always its first tier's value).
+IC.shopValue = function (id) {
+  const g = IC.data.game, it = g.items[id];
+  if (!it || it.noShop || !(it.base > 0)) return 0;
+  let v = it.base;
+  if (IC.settings.offerRefuse) v *= 1.1;
+  if (IC.upTier('lastNegotiation') > 0) v *= 1 + (g.settings.potion.potion_of_negotiation || 5) / 100;
+  if (/plank|heartwood/.test(it.key) && IC.upTier('prestigiousWoodworking') > 0) v *= 1 + IC.upVal('prestigiousWoodworking', 10, 1) / 100;
+  return v;
+};
+// What it costs to acquire one unit right now (cheapest of market listing and gold shop). An ironman has only the gold shop.
 IC.buyCost = function (id) {
   if (id === IC.GOLD) return 1;
   const p = IC.data.prices.get(id), shop = IC.data.game.shop[id];
+  if (IC.ironman()) return shop || null;
   let best = null;
   if (p && p.lowestSellPrice > 0) best = p.lowestSellPrice;
   if (shop && (best == null || shop < best)) best = shop;
@@ -283,15 +306,20 @@ IC.buyCost = function (id) {
   if (best == null) { const s = IC.data.summary.get(id); if (s && s.avg7 > 0) best = s.avg7; }
   return best;
 };
+// What using up one unit costs. Normally the price to buy it. An ironman cannot buy on the market: an item the gold shop
+// sells costs its shop price, anything else is made or gathered, and using it costs what the game shop would have paid
+// for it (nothing, when the shop will not take it).
+IC.useCost = function (id) { const c = IC.buyCost(id); return c == null && IC.ironman() ? IC.shopValue(id) : c; };
+// Words for where IC.useCost's figure comes from.
+IC.costWord = () => (IC.ironman() ? 'what the game shop would pay for it' : 'the cheapest current offer');
 // What one unit is worth when sold. Returns { value, src } or null when nothing is known.
 IC.sellValue = function (id, mode) {
   if (id === IC.GOLD) return { value: 1, src: 'gold' };
   mode = mode || IC.settings.sellMode;
   const it = IC.data.game.items[id], p = IC.data.prices.get(id), s = IC.data.summary.get(id);
-  let shop = it && !it.noShop && it.base > 0 ? it.base : 0;
-  if (shop && /plank|heartwood/.test(it.key) && IC.upTier('prestigiousWoodworking') > 0) shop *= 1 + IC.upVal('prestigiousWoodworking', 10, 1) / 100; // planks and heartwood sold to the game pay more (always the first tier's value)
+  const shop = IC.shopValue(id);
   let market = 0;
-  if (it && !it.noTrade) {
+  if (it && !it.noTrade && !IC.ironman()) {
     if (mode === 'instant') market = p ? p.highestBuyPrice || 0 : 0;
     else if (mode === 'list') market = p ? p.lowestSellPrice || p.dailyAveragePrice || 0 : 0;
     else if (mode === 'avg') {
@@ -372,7 +400,7 @@ IC.calcTask = function (task, mode) {
   const xpHr = task.xp * perHr * (1 + (S.xpBoost || 0) / 100) * (success == null ? 1 : success);
   let cost = 0, rev = 0, unknownIn = false, unknownOut = false, shopSold = false, minVolRatio = Infinity;
   for (const c of task.costs) {
-    const price = IC.buyCost(c.id);
+    const price = IC.useCost(c.id);
     if (price == null) unknownIn = true; else cost += price * c.amt;
   }
   for (const o of task.out) {

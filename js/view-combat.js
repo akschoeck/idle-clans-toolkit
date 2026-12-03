@@ -7,6 +7,7 @@ IC.views.combat = {
     const st = this.state, g = IC.data.game;
     const zones = [...new Set(g.monsters.filter((m) => !m.event).map((m) => m.zone).filter(Boolean))];
     el.innerHTML = `<h2>Loot value per kill</h2>
+      ${IC.ui.ironNote('loot is valued at what the game shop pays, and a boss key costs what the game shop would have paid for it.')}
       <p class="muted">Each drop's chance × average quantity × sale value. The API has no combat simulator, so enter your own average kill time to get gold per hour. Boss rows subtract the price of the key.</p>
       <div class="controls">
         <label>Zone <select id="cZone"><option value="all">All zones</option>${zones.map((z) => `<option value="${esc(z)}">${esc(IC.pretty(z))}</option>`).join('')}</select></label>
@@ -20,7 +21,7 @@ IC.views.combat = {
       const maxLvl = +st.maxLvl || Infinity;
       const rows = g.monsters.filter((m) => (st.zone === 'all' || m.zone === st.zone) && m.lvl <= maxLvl && !m.event).map((m) => {
         const v = IC.lootValue(IC.combatLoot(m));
-        const key = m.keyId != null ? IC.buyCost(m.keyId) || 0 : 0;
+        const key = m.keyId != null ? IC.useCost(m.keyId) || 0 : 0;
         const top = m.loot.filter((l) => l.id !== IC.GOLD).map((l) => ({ l, ev: (IC.sellValue(l.id) || { value: 0 }).value * l.chance * l.avg })).sort((a, b) => b.ev - a.ev)[0];
         const cycle = (IC.settings.killSeconds || 12) + (m.respawn || g.settings.respawnMs) / 1000; // an enemy's own respawn time wins over the default
         return { m, v, key, net: v.total - key, perHr: (v.total - key) * (3600 / cycle), top };
@@ -62,8 +63,8 @@ IC.views.combat = {
       return { l, src: v ? v.src : null, each: v ? v.value : null, ev: v ? v.value * l.chance * l.avg : 0, baseEv: base * l.chance * l.avg };
     });
     const total = rows.reduce((a, x) => a + x.ev, 0), baseTotal = rows.reduce((a, x) => a + x.baseEv, 0);
-    const keyCost = m.keyId != null ? IC.buyCost(m.keyId) || 0 : 0;
-    const mode = { avg: 'daily average trade price', instant: 'highest buy offer', list: 'lowest sell offer', shop: 'game shop price' }[IC.settings.sellMode] || 'chosen sell price';
+    const keyCost = m.keyId != null ? IC.useCost(m.keyId) || 0 : 0;
+    const mode = IC.ironman() ? 'game shop price' : { avg: 'daily average trade price', instant: 'highest buy offer', list: 'lowest sell offer', shop: 'game shop price' }[IC.settings.sellMode] || 'chosen sell price';
     const body = IC.ui.dialog(`<div class="dlg-head"><div><h2>${esc(IC.pretty(m.key))}</h2><div class="muted small">${esc(IC.pretty(m.zone))} · level ${fmt.int(m.lvl)} · ${fmt.int(m.hp)} HP · attack ${fmt.int(m.atk)} · ${m.str ? 'strength ' + fmt.int(m.str) + ' · ' : ''}defence ${fmt.int(m.def)}${m.keyId != null ? ' · needs ' + esc(IC.itemName(m.keyId)) : ''}</div></div><button class="ghost" data-close>Close</button></div>
       <div id="lootT"></div>
       <div class="note" style="margin-top:10px">
