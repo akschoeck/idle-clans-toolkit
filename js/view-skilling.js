@@ -34,15 +34,15 @@ IC.views.skilling = {
       <div class="controls">
         <label>Skill <select id="kSkill">${skills.map((s) => `<option value="${s}">${esc(IC.skillName(s))}${IC.levels ? ` (${IC.levels[s]})` : ''}</option>`).join('')}</select></label>
         <label>Task <select id="kTask"></select></label>
-        <label title="Total skilling speed boost from tools, capes, outfit pieces and enchantments. It shortens each action: 50% means twice as many per hour, and the game stops at 80%.">Speed boost <input type="number" id="kSpeed" min="0" max="80" value="${IC.settings.speedBoost}"> %</label>
-        <label title="Total XP boost, e.g. 10 for the two +5% boosts shown in game">XP boost <input type="number" id="kXp" min="0" max="500" value="${IC.settings.xpBoost}"> %</label>
+        <label title="Speed boost on top of the tools, gear and enchantments set in the buffs panel on the Money tab. It shortens each action: 50% means twice as many per hour, and the game stops at 80%.">Extra speed boost <input type="number" id="kSpeed" min="0" max="80" value="${IC.settings.speedBoost}"> %</label>
+        <label title="XP boost on top of the housing, clan house, consumables and daily boost set in the buffs panel on the Money tab, e.g. a holiday event">Extra XP boost <input type="number" id="kXp" min="0" max="500" value="${IC.settings.xpBoost}"> %</label>
         ${IC.ui.sellModeSelect()}
       </div>
       <div id="kOut"></div>
       <h3 style="margin-top:18px">Every task in this skill</h3>
       <div class="controls"><label><input type="checkbox" id="kDoable" ${st.doable ? 'checked' : ''}> Only what I can do at my level</label></div>
       <div id="kTable"></div>
-      <p class="muted small">The API does not report your active boosts, so enter the totals above (they are shared with Settings). Click a row to load that task. Plundering loot is scaled by your success chance. Local market upgrades (The fisherman, Smelting magic and so on) are read from the game and counted; correct them under <button class="link" data-goto="settings">Settings</button>. Ritual power is not available from the API.</p>`;
+      <p class="muted small">Tools, gear, potions and clan boosts are set in the buffs panel on the <button class="link" data-goto="money">Money</button> tab and counted here; the two boxes above add anything else on top. Click a row to load that task. Plundering loot is scaled by your success chance. Local market upgrades (The fisherman, Smelting magic and so on) are read from the game and counted; correct them under <button class="link" data-goto="settings">Settings</button>. Ritual power is not available from the API.</p>`;
     const $ = (id) => el.querySelector(id);
     const draw = () => this.draw(el);
     $('#kSkill').onchange = (e) => { const s = e.target.value, list = tasks.filter((t) => t.skill === s).sort((a, b) => a.level - b.level); const ok = list.filter((t) => IC.canDo(t).ok); st.uid = (ok[ok.length - 1] || list[0]).uid; draw(); };
@@ -71,7 +71,7 @@ IC.views.skilling = {
 
     const r = IC.calcTask(t), shop = IC.calcTask(t, 'shop'), can = IC.canDo(t);
     const has = !!IC.levels, L = has ? IC.levels[s] : 1, xp = has ? IC.xp[s] || 0 : 0;
-    const xpPer = r.xpEach * (1 + (IC.settings.xpBoost || 0) / 100), tc = r.costs;
+    const xpPer = r.xpEach * r.xpMult, tc = r.costs;
     const plan = (level) => {
       const need = Math.max(0, IC.xpForLevel(level) - xp), actions = need > 0 && xpPer > 0 ? Math.ceil(need / xpPer) : 0;
       return { need, actions, hrs: actions / r.perHr };
@@ -121,7 +121,7 @@ IC.views.skilling = {
     if ($('#kTarget')) $('#kTarget').onchange = (e) => { st.target[s] = Math.round(+e.target.value) || 0; this.draw(el); };
 
     const rows = IC.allTaskRows().filter((x) => x.task.skill === s && x.task.xp > 0 && (!st.doable || x.can.ok)).map((x) => {
-      const per = x.xpEach * (1 + (IC.settings.xpBoost || 0) / 100);
+      const per = x.xpEach * x.xpMult;
       const a1 = next.need > 0 ? Math.ceil(next.need / per) : 0, a2 = tp.need > 0 ? Math.ceil(tp.need / per) : 0;
       return Object.assign(x, { a1, h1: a1 / x.perHr, a2, h2: a2 / x.perHr });
     });

@@ -34,7 +34,7 @@ IC.views.xp = {
       </div>
       <div id="xSummary"></div>
       <div id="xTable"></div>
-      <p class="muted small">Gold per XP is profit (or loss) divided by XP earned: positive means the training pays for itself. Totals assume you buy every input and sell every output at today's prices. Boosts from Settings: +${IC.settings.speedBoost}% speed, +${IC.settings.xpBoost}% XP.</p>`;
+      <p class="muted small">Gold per XP is profit (or loss) divided by XP earned: positive means the training pays for itself. Totals assume you buy every input and sell every output at today's prices. Tools, gear, potions, upgrades and clan boosts come from the buffs panel on the <button class="link" data-goto="money">Money</button> tab.</p>`;
 
     IC.ui.table(el.querySelector('#xpOver'), {
       rows: overview, sort: -1, limit: 30,
@@ -56,9 +56,8 @@ IC.views.xp = {
       el.querySelector('#xTarget').value = target;
       const need = Math.max(0, IC.xpForLevel(target) - xpOf(s));
       el.querySelector('#xSummary').innerHTML = `<p>${IC.skillName(s)} ${L} → ${target}: <b>${fmt.int(need)}</b> XP needed.</p>`;
-      const xpBoost = 1 + (IC.settings.xpBoost || 0) / 100;
       const list = IC.allTaskRows().filter((r) => r.task.skill === s && r.task.xp > 0).map((r) => {
-        const actions = need > 0 ? Math.ceil(need / (r.task.xp * xpBoost)) : 0;
+        const actions = need > 0 ? Math.ceil(need / (r.xpEach * r.xpMult)) : 0;
         return Object.assign(r, { actions, hrs: need / r.xpHr, total: r.profitPer != null ? r.profitPer * actions : null });
       });
       IC.ui.table(el.querySelector('#xTable'), {

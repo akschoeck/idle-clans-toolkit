@@ -5,7 +5,7 @@ IC.views.money = {
   state: { skill: 'all', doable: true, hideThin: true, q: '' },
   render(el) {
     const st = this.state;
-    el.innerHTML = `
+    el.innerHTML = `<div class="with-side"><div class="side-main">
       <h2>Gold per hour</h2>
       ${IC.ironman() ? `<p class="muted">Ironman prices: everything you make is sold to the game shop, and nothing is bought on the player market. An input the gold shop sells costs its shop price; any other input is one you made or gathered, and it costs what the game shop would have paid you for it. So a task that uses up materials shows the gold it adds over selling those materials as they are.</p>` : `<p class="muted">Inputs are bought at the cheapest current offer (market or gold shop). Outputs are sold at the price you pick below, less the ${IC.data.game.settings.tax}% market tax, or to the game shop when that pays more.</p>`}
       ${IC.levels ? '' : IC.ui.needUser()}
@@ -17,7 +17,8 @@ IC.views.money = {
         <input type="search" id="mQ" placeholder="Search task…" value="${esc(st.q)}">
       </div>
       <div id="mTable"></div>
-      <p class="muted small">Speed and XP boosts come from Settings (currently +${IC.settings.speedBoost}% speed, +${IC.settings.xpBoost}% XP). Local market upgrades are counted: ${esc(IC.upSummary().join(', ') || 'none that change skilling yet')}. They are read from the game and can be changed under <button class="link" data-goto="settings">Settings</button>; rows they change are tagged "upgrades". Plundering loot is scaled by your success chance, which rises with the levels of each task's advantage skills${IC.levels ? '' : ' (base chance shown until a username is set)'}. "Thin" means the weekly market volume is smaller than one day of your output, so the price will not hold if you sell in bulk.</p>`;
+      <p class="muted small">Tools, gear, potions, clan boosts and Local market upgrades come from the Buffs panel beside the table; rows that an upgrade, potion or special item changes are tagged "buffs" (hover for what was applied). Speed and XP boosts apply to every row of their skill without a tag. Plundering loot is scaled by your success chance, which rises with the levels of each task's advantage skills${IC.levels ? '' : ' (base chance shown until a username is set)'}. "Thin" means the weekly market volume is smaller than one day of your output, so the price will not hold if you sell in bulk.</p>
+      </div><aside class="side" id="mSide"></aside></div>`;
     const $ = (id) => el.querySelector(id);
     $('#mSkill').value = st.skill; $('#mDoable').checked = st.doable && !!IC.levels; $('#mDoable').disabled = !IC.levels; $('#mThin').checked = st.hideThin;
     const draw = () => {
@@ -30,7 +31,7 @@ IC.views.money = {
         cols: [
           { label: 'Task', val: (r) => IC.taskName(r.task), html: (r) => (r.task.mainOut != null ? IC.ui.itemLink(r.task.mainOut) : esc(IC.taskName(r.task)))
             + (r.thin ? '<span class="tag warn">thin</span>' : '') + (r.shopSold ? '<span class="tag">shop</span>' : '') + (r.success != null ? `<span class="tag" title="Rises with your ${esc(r.task.adv.map((a) => IC.skillName(a.skill) + ' (cap ' + a.cap + ')').join(', '))} levels">${fmt.dec(r.success * 100, 1)}% success</span>` : '')
-            + (r.ups.length ? `<span class="tag good" title="${esc(r.ups.join('. '))}">upgrades</span>` : '') + (r.can.ok ? '' : `<span class="tag warn">needs ${esc(IC.ui.reqText(r.can.missing))}</span>`) },
+            + (r.ups.length ? `<span class="tag good" title="${esc(r.ups.join('. '))}">buffs</span>` : '') + (r.can.ok ? '' : `<span class="tag warn">needs ${esc(IC.ui.reqText(r.can.missing))}</span>`) },
           { label: 'Skill', val: (r) => IC.skillName(r.task.skill) },
           { label: 'Lvl', num: true, val: (r) => r.task.level, html: (r) => r.task.level },
           { label: 'Per hr', num: true, val: (r) => r.perHr, html: (r) => fmt.dec(r.perHr, 1), title: 'Completions per hour' },
@@ -42,7 +43,8 @@ IC.views.money = {
         ].filter((c) => !(IC.ironman() && c.label === '7d volume')),
       });
     };
-    $('#mSkill').onchange = (e) => { st.skill = e.target.value; draw(); };
+    const side = IC.buffs.panel($('#mSide'), { skill: () => (st.skill === 'all' ? null : st.skill), onChange: draw });
+    $('#mSkill').onchange = (e) => { st.skill = e.target.value; side.show(st.skill); draw(); };
     $('#mDoable').onchange = (e) => { st.doable = e.target.checked; draw(); };
     $('#mThin').onchange = (e) => { st.hideThin = e.target.checked; draw(); };
     $('#mQ').oninput = (e) => { st.q = e.target.value; draw(); };

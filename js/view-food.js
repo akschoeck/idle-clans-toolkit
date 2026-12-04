@@ -63,7 +63,7 @@ IC.views.food = {
     // Most efficient fisherman cooks a share of your own catch for free, so that share needs no cooking time.
     const selfFished = mode === 'scratch' && task.skill === 'cooking' && task.costs.length === 1 && (this.pickTask(task.costs[0].id, 'scratch') || {}).skill === 'fishing';
     acc.hours += n * IC.taskTime(task) / 3600000 * (selfFished ? 1 - U.autoCook : 1);
-    acc.xp[task.skill] = (acc.xp[task.skill] || 0) + n * task.xp * (1 + (S.xpBoost || 0) / 100);
+    acc.xp[task.skill] = (acc.xp[task.skill] || 0) + n * task.xp * IC.buffs.xpMult(task.skill);
     if (!acc.tasks.includes(task)) acc.tasks.push(task);
     const keep = task.skill === 'farming' ? 1 - U.seeds : 1; // Farming trickery saves seeds
     for (const c of task.costs) this.make(c.id, mode, n * c.amt * keep, acc, depth + 1);
@@ -226,7 +226,7 @@ IC.views.food = {
         <label title="Ticked: foods and ingredients you cannot fish, forage, farm or cook yet are listed too, with the levels they need."><input type="checkbox" id="fIgnore" ${o.ignore ? 'checked' : ''}> Ignore my skill levels</label>
         <label title="Auto eating is set to eat once your health falls under this share of the maximum. A food that heals more than is missing by then wastes the rest.">Auto-eat threshold <input type="number" id="fThresh" min="1" max="99" value="${esc(o.thresh)}" style="width:70px"> %</label>
         <label title="Hide foods that heal less than this per piece.">Smallest heal worth using <input type="number" id="fMin" min="0" max="${big || 30}" value="${esc(+o.minHeal || 0)}" style="width:70px"></label>
-        <label title="Total skilling speed boost from tools, capes, outfit pieces and enchantments. It shortens each action: 50% means twice as many per hour, and the game stops at 80%. Shared with the Skilling tab and Settings.">Speed boost <input type="number" id="fSpeed" min="0" max="500" value="${IC.settings.speedBoost}" style="width:70px"> %</label>
+        <label title="Speed boost on top of the tools, gear and enchantments set in the buffs panel on the Money tab. Shared with the Skilling tab and Settings.">Extra speed boost <input type="number" id="fSpeed" min="0" max="500" value="${IC.settings.speedBoost}" style="width:70px"> %</label>
       </div>
       <h3>Best three overall</h3>
       <div class="grid">${top.length ? top.map(card).join('') : '<p class="muted">No food matches these settings.</p>'}</div>
